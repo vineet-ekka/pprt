@@ -89,7 +89,7 @@ The first Venue is Holdings: a Wallet's SOL, tokens and native stake. Perpetuals
   - Tokens come from both token programs.
   - Native stake comes from stake accounts whose withdraw authority is the Wallet.
   - NFTs are skipped.
-- **Prices:** the Jupiter price service, with prices for one refresh taken together so totals are consistent. A token with no price is "unpriced": listed, never added to totals. Tokens under $1 are hidden by default (a display setting, not a data filter).
+- **Prices:** the Jupiter token lookup (names, symbols and USD prices in one call), with prices for one refresh taken together so totals are consistent. A token with no price is "unpriced": listed, never added to totals. Tokens under $1 are hidden by default (a display setting, not a data filter).
 - **Address checks,** in order:
   1. Base58 format and 32-byte length.
   2. If the address is an account owned by the token program, replace it with its owning Wallet and add a note.
@@ -119,13 +119,13 @@ The first Venue is Holdings: a Wallet's SOL, tokens and native stake. Perpetuals
   - full detail kept only in the latest Snapshot.
   
   5-minute Snapshots are reduced to hourly after 7 days and deleted after 1 year.
-- **External dependencies behind interfaces:** Solana RPC, the price service and the clock, so tests can replace all three.
+- **External dependencies behind interfaces:** Solana RPC, the Jupiter token lookup and the clock, so tests can replace all three.
 - **RPC:** configured through `RPC_URL`; a public RPC by default. Node needs `NODE_USE_ENV_PROXY=1` inside the cloud sandbox (environment note, not product behaviour).
 
 ## Testing Decisions
 
 - **Good tests check behaviour visible from outside:** what the API returns and what the page shows, not internal functions or how data is stored.
-- **Seam 1: the HTTP API (main seam).** Tests drive the API as the web page does, with fakes for the Solana RPC, the price service and the clock. This covers:
+- **Seam 1: the HTTP API (main seam).** Tests drive the API as the web page does, with fakes for the Solana RPC, the Jupiter token lookup and the clock. This covers:
   - address checks;
   - discovery through the fake Venue and Holdings;
   - single-Wallet and combined views;

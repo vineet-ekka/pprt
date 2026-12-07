@@ -1,4 +1,4 @@
-// Seam 1: the HTTP API, driven as the web page drives it, with fakes for RPC, prices and clock.
+// Seam 1: the HTTP API, driven as the web page drives it, with fakes for the RPC, the Jupiter token lookup and the clock.
 import { afterEach, describe, expect, it } from "vitest";
 import { SOL_MINT } from "../src/venues/holdings.js";
 import { startTestServer, fakeRpc, walletRpc, byWalletRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";

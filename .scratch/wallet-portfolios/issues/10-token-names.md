@@ -4,10 +4,10 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Tokens Jupiter knows show their symbol, with the name on hover; unknown tokens still show the shortened mint
-- [ ] One lookup per refresh supplies both names and prices (in batches of up to 100 mints)
-- [ ] Jupiter's current address (`api.jup.ag`) is used; an optional `JUPITER_API_KEY` raises the rate limit
-- [ ] An API-level test covers known and unknown token names
-- [ ] A test covers the Jupiter lookup: batching, the response mapping and the optional key
+- [x] Tokens Jupiter knows show their symbol, with the name on hover; unknown tokens still show the shortened mint
+- [x] One lookup per refresh supplies both names and prices (in batches of up to 100 mints)
+- [x] Jupiter's current address (`api.jup.ag`) is used; an optional `JUPITER_API_KEY` raises the rate limit
+- [x] An API-level test covers known and unknown token names
+- [x] A test covers the Jupiter lookup: batching, the response mapping and the optional key

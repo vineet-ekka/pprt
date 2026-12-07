@@ -23,9 +23,9 @@ export function createAppServer(deps: AppDeps) {
       wallets.map(async (wallet) => ({ wallet, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) })),
     );
     const assets = read.flatMap((w) => w.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets)));
-    const info = await deps.tokens.getTokenInfo([...new Set(assets.map((asset) => asset.mint))]);
+    const tokenInfo = await deps.tokens.getTokenInfo([...new Set(assets.map((asset) => asset.mint))]);
     for (const asset of assets) {
-      const token = info[asset.mint] ?? {};
+      const token = tokenInfo[asset.mint] ?? {};
       asset.usdValue = token.usdPrice === undefined ? "unpriced" : Number(asset.amount) * token.usdPrice;
       if (asset.symbol === null) {
         asset.symbol = token.symbol ?? null;
