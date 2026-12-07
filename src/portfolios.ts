@@ -28,6 +28,7 @@ export interface PortfolioStore {
 
 const hash = (secret: string) => createHash("sha256").update(secret).digest();
 const newSecret = () => randomBytes(32).toString("base64url");
+const tokenFor = (id: string, secret: string) => `${id}.${secret}`;
 
 export function openPortfolioStore(path: string): PortfolioStore {
   const db = new DatabaseSync(path);
@@ -41,7 +42,7 @@ export function openPortfolioStore(path: string): PortfolioStore {
     );
     CREATE TABLE IF NOT EXISTS portfolio_wallets (
       portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
-      position INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL,
       wallet TEXT NOT NULL,
       label TEXT,
       PRIMARY KEY (portfolio_id, wallet)
@@ -50,7 +51,7 @@ export function openPortfolioStore(path: string): PortfolioStore {
 
   function writeWallets(id: string, wallets: PortfolioWallet[]) {
     db.prepare("DELETE FROM portfolio_wallets WHERE portfolio_id = ?").run(id);
-    const insert = db.prepare("INSERT INTO portfolio_wallets (portfolio_id, position, wallet, label) VALUES (?, ?, ?, ?)");
+    const insert = db.prepare("INSERT INTO portfolio_wallets (portfolio_id, sort_order, wallet, label) VALUES (?, ?, ?, ?)");
     wallets.forEach((w, i) => insert.run(id, i, w.wallet, w.label ?? null));
   }
 
@@ -74,7 +75,7 @@ export function openPortfolioStore(path: string): PortfolioStore {
         db.prepare("INSERT INTO portfolios (id, name, secret_hash, created_at) VALUES (?, ?, ?, ?)").run(id, portfolio.name, hash(secret), now);
         writeWallets(id, portfolio.wallets);
       });
-      return `${id}.${secret}`;
+      return tokenFor(id, secret);
     },
     open(token) {
       const [id, secret, ...rest] = token.split(".");
@@ -83,7 +84,7 @@ export function openPortfolioStore(path: string): PortfolioStore {
         | { name: string; secret_hash: Uint8Array }
         | undefined;
       if (!row || !timingSafeEqual(Buffer.from(row.secret_hash), hash(secret))) return undefined;
-      const rows = db.prepare("SELECT wallet, label FROM portfolio_wallets WHERE portfolio_id = ? ORDER BY position").all(id) as {
+      const rows = db.prepare("SELECT wallet, label FROM portfolio_wallets WHERE portfolio_id = ? ORDER BY sort_order").all(id) as {
         wallet: string;
         label: string | null;
       }[];
@@ -98,7 +99,7 @@ export function openPortfolioStore(path: string): PortfolioStore {
     newLink(id) {
       const secret = newSecret();
       db.prepare("UPDATE portfolios SET secret_hash = ? WHERE id = ?").run(hash(secret), id);
-      return `${id}.${secret}`;
+      return tokenFor(id, secret);
     },
     delete(id) {
       db.prepare("DELETE FROM portfolios WHERE id = ?").run(id);

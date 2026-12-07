@@ -5,7 +5,7 @@ import type { PricedAsset, Venue, VenueResult } from "./venue.js";
 import { assetsOf, combine, sumUsd } from "./combine.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
 import { venueStatus } from "./status.js";
-import type { PortfolioStore, PortfolioWallet } from "./portfolios.js";
+import type { Portfolio, PortfolioStore, PortfolioWallet } from "./portfolios.js";
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
 export interface AppDeps {
@@ -22,6 +22,8 @@ const MAX_LABEL = 60;
 const MAX_NAME = 80;
 const LINK_WARNING = "Keep this link safe: it is the only way into this Portfolio. If you lose this link, you lose the Portfolio.";
 const linkFor = (token: string) => `/#p=${token}`;
+const withLabels = (wallets: string[], labels: Labels): PortfolioWallet[] =>
+  wallets.map((wallet) => ({ wallet, ...(labels[wallet] && { label: labels[wallet] }) }));
 
 const PAGE = new URL("../public/index.html", import.meta.url);
 
@@ -149,8 +151,7 @@ export function createAppServer(deps: AppDeps) {
     const checked = await checkWallets(raw, labels);
     if ("error" in checked) return checked;
     if (checked.wallets.length === 0) return { error: "None of these addresses is a Wallet, so there is nothing to save" };
-    const wallets: PortfolioWallet[] = checked.wallets.map(({ wallet }) => ({ wallet, ...(checked.labels[wallet] && { label: checked.labels[wallet] }) }));
-    return { wallets, rejected: checked.rejected };
+    return { wallets: withLabels(checked.wallets.map((w) => w.wallet), checked.labels), rejected: checked.rejected };
   }
 
   async function createPortfolio(req: IncomingMessage, res: ServerResponse) {
@@ -168,7 +169,7 @@ export function createAppServer(deps: AppDeps) {
   }
 
   /** Changes the name, the Wallets (with address checks) or the labels; anything left out stays as it is. */
-  async function updatePortfolio(req: IncomingMessage, res: ServerResponse, id: string, current: { name: string; wallets: PortfolioWallet[] }) {
+  async function updatePortfolio(req: IncomingMessage, res: ServerResponse, id: string, current: Portfolio) {
     const read = await readJson(req);
     if ("error" in read) return json(res, 400, read);
     const { name: rawName, wallets: rawWallets, labels: rawLabels } = read.body;
@@ -178,26 +179,23 @@ export function createAppServer(deps: AppDeps) {
       if ("error" in checked) return json(res, 400, checked);
       name = checked.name;
     }
-    // Labels sent replace those of the Wallets they name; an empty label removes one.
-    if (rawLabels !== undefined && (typeof rawLabels !== "object" || rawLabels === null || Array.isArray(rawLabels)))
-      return json(res, 400, { error: "labels must map each Wallet to a text label" });
-    const sent = (rawLabels ?? {}) as Record<string, unknown>;
-    const labels = checkLabels(sent);
+    const labels = checkLabels(rawLabels);
     if ("error" in labels) return json(res, 400, labels);
-    const merged: Labels = Object.fromEntries(current.wallets.filter((w) => w.label && !(w.wallet in sent)).map((w) => [w.wallet, w.label!]));
-    Object.assign(merged, labels.labels);
-    let wallets: PortfolioWallet[];
-    let rejected: unknown[] = [];
+    // With Wallets, the labels sent are the full set (as the page sends them), so a cleared label goes.
+    // Without Wallets, they change only the Wallets they name, and an empty label removes one.
     if (rawWallets !== undefined) {
-      const checked = await portfolioWallets(rawWallets, merged);
+      const checked = await portfolioWallets(rawWallets, labels.labels);
       if ("error" in checked) return json(res, 400, checked);
-      ({ wallets, rejected } = checked);
-    } else {
-      wallets = current.wallets.map(({ wallet }) => ({ wallet, ...(merged[wallet] && { label: merged[wallet] }) }));
+      const portfolio = { name, wallets: checked.wallets };
+      deps.portfolios.update(id, portfolio);
+      return json(res, 200, { portfolio, rejected: checked.rejected });
     }
+    const sent = (rawLabels ?? {}) as Record<string, unknown>;
+    const kept: Labels = Object.fromEntries(current.wallets.filter((w) => w.label && !(w.wallet in sent)).map((w) => [w.wallet, w.label!]));
+    const wallets = withLabels(current.wallets.map((w) => w.wallet), { ...kept, ...labels.labels });
     const portfolio = { name, wallets };
     deps.portfolios.update(id, portfolio);
-    json(res, 200, { portfolio, rejected });
+    json(res, 200, { portfolio, rejected: [] });
   }
 
   /** Routes for one Portfolio, each authorised only by the Portfolio Link token. */

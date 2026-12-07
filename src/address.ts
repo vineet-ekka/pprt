@@ -123,7 +123,7 @@ export async function checkAddresses(rpc: SolanaRpc, addresses: string[]): Promi
     else {
       const seen = byWallet.get(r.wallet);
       if (!seen) byWallet.set(r.wallet, r);
-      else if (r.note && !seen.note) seen.note = r.note;
+      else if (r.note && !seen.note) Object.assign(seen, { note: r.note, entered: r.entered });
     }
   }
   return { wallets: [...byWallet.values()], rejected };

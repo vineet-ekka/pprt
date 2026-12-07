@@ -91,6 +91,19 @@ describe("Portfolios", () => {
     expect(res.body.portfolio).toEqual({ name: "Renamed", wallets: [{ wallet: WALLET_2 }] });
   });
 
+  it("treats labels sent with Wallets as the full set, so a label left out is removed", async () => {
+    await start();
+    const { token } = await save();
+    const res = await server!.request("PATCH", "/api/portfolio", { token, body: { wallets: [WALLET, WALLET_2], labels: {} } });
+    expect(res.body.portfolio.wallets).toEqual([{ wallet: WALLET }, { wallet: WALLET_2 }]);
+  });
+
+  it("keeps a token account's label when its Wallet was also entered first", async () => {
+    await start();
+    const saved = await save({ name: "Dup", wallets: [WALLET_2, TOKEN_ACCOUNT], labels: { [TOKEN_ACCOUNT]: "Trader" } });
+    expect(saved.portfolio.wallets).toEqual([{ wallet: WALLET_2, label: "Trader" }]);
+  });
+
   it("refuses an edit that would leave no Wallets or more than 20", async () => {
     await start();
     const { token } = await save();
