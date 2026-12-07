@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import type { Clock, SolanaRpc, TokenInfoService } from "./ports.js";
-import type { Venue, VenueResult } from "./venue.js";
+import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "./ports.js";
+import type { PricedAsset, Venue, VenueResult } from "./venue.js";
+import { assetsOf, combine, sumUsd } from "./combine.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
@@ -12,27 +13,46 @@ export interface AppDeps {
   venues?: Venue[];
 }
 
+/** Labels by Wallet address. */
+type Labels = Record<string, string>;
+const MAX_LABEL = 60;
+
 const PAGE = new URL("../public/index.html", import.meta.url);
 
 export function createAppServer(deps: AppDeps) {
   const venues = deps.venues ?? [createHoldingsVenue({ rpc: deps.rpc })];
 
-  /** One refresh: read every Wallet at every Venue, then look up all token names and prices together so totals are consistent. */
-  async function viewWallets(checked: CheckedWallet[]) {
-    const read = await Promise.all(
-      checked.map(async ({ wallet, note, warning }) => ({ wallet, note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) })),
-    );
-    const assets = read.flatMap((w) => w.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets)));
-    const tokenInfo = await deps.tokens.getTokenInfo([...new Set(assets.map((asset) => asset.mint))]);
-    for (const asset of assets) {
-      const token = tokenInfo[asset.mint] ?? {};
-      asset.usdValue = token.usdPrice === undefined ? "unpriced" : Number(asset.amount) * token.usdPrice;
-      if (asset.symbol === null) {
-        asset.symbol = token.symbol ?? null;
-        asset.name = token.name ?? null;
+  /**
+   * Token names and prices for one refresh. Each mint is looked up once per refresh, so every
+   * Wallet in it shares the same prices and totals stay consistent, even when Wallets arrive one by one.
+   */
+  function createPricer() {
+    const known = new Map<string, Promise<TokenInfo | undefined>>();
+    return async (assets: PricedAsset[]) => {
+      const missing = [...new Set(assets.map((a) => a.mint))].filter((m) => !known.has(m));
+      if (missing.length) {
+        const lookup = deps.tokens.getTokenInfo(missing);
+        for (const m of missing) known.set(m, lookup.then((info) => info[m]));
       }
-    }
-    return read.map((w) => ({ ...w, totalUsd: totalOf(w.venues) }));
+      for (const asset of assets) {
+        const token = (await known.get(asset.mint)) ?? {};
+        asset.usdValue = token.usdPrice === undefined ? "unpriced" : Number(asset.amount) * token.usdPrice;
+        if (asset.symbol === null) {
+          asset.symbol = token.symbol ?? null;
+          asset.name = token.name ?? null;
+        }
+      }
+    };
+  }
+
+  async function readWallet({ wallet, note, warning }: CheckedWallet, labels: Labels) {
+    const label = labels[wallet];
+    return { wallet, ...(label && { label }), note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) };
+  }
+
+  function priced<W extends { venues: VenueResult[] }>(w: W) {
+    for (const v of w.venues) v.totalUsd = sumUsd(assetsOf([v]));
+    return { ...w, totalUsd: sumUsd(assetsOf(w.venues)) };
   }
 
   async function readVenue(venue: Venue, wallet: string): Promise<VenueResult> {
@@ -48,10 +68,38 @@ export function createAppServer(deps: AppDeps) {
           ...a,
           assets: a.assets.map((x) => ({ ...x, usdValue: "unpriced" as const })),
         })),
+        totalUsd: null,
       };
     } catch (err) {
-      return { venue: venue.name, status: "red", slot: null, fetchedAt, tradingAccounts: [], error: String((err as Error).message ?? err) };
+      return { venue: venue.name, status: "red", slot: null, fetchedAt, tradingAccounts: [], totalUsd: null, error: String((err as Error).message ?? err) };
     }
+  }
+
+  /** Reads and checks the request; returns the checked Wallets, or an error to send as 400. */
+  async function parseRequest(req: IncomingMessage) {
+    let body: unknown;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch {
+      return { error: "Body must be JSON" };
+    }
+    const { wallets, input, labels = {} } = (body ?? {}) as { wallets?: unknown; input?: unknown; labels?: unknown };
+    const raw = typeof input === "string" ? [input] : wallets;
+    if (!Array.isArray(raw) || !raw.every((w) => typeof w === "string"))
+      return { error: "Expected { input: string } or { wallets: string[] }, with optional { labels: { [wallet]: string } }" };
+    if (typeof labels !== "object" || labels === null || Array.isArray(labels) || !Object.values(labels).every((l) => typeof l === "string"))
+      return { error: "labels must map each Wallet to a text label" };
+    const cleanLabels: Labels = Object.fromEntries(
+      Object.entries(labels as Record<string, string>).map(([w, l]) => [w, l.trim().slice(0, MAX_LABEL)]).filter(([, l]) => l),
+    );
+    const addresses = parseAddresses(raw);
+    if (addresses.length === 0) return { error: "Enter at least one Wallet address" };
+    const format = checkFormat(addresses);
+    // Counted before token accounts are swapped for owners: a swap never adds a Wallet.
+    if (format.valid.length > MAX_WALLETS)
+      return { error: `You entered ${format.valid.length} Wallets; at most ${MAX_WALLETS} can be viewed at once.` };
+    const checked = await checkAddresses(deps.rpc, format.valid);
+    return { wallets: checked.wallets, rejected: [...format.rejected, ...checked.rejected], labels: cleanLabels };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -60,40 +108,43 @@ export function createAppServer(deps: AppDeps) {
       return res.end(await readFile(PAGE));
     }
     if (req.method === "POST" && req.url === "/api/view") {
-      let body: unknown;
-      try {
-        body = JSON.parse(await readBody(req));
-      } catch {
-        return json(res, 400, { error: "Body must be JSON" });
-      }
-      const { wallets, input } = (body ?? {}) as { wallets?: unknown; input?: unknown };
-      const raw = typeof input === "string" ? [input] : wallets;
-      if (!Array.isArray(raw) || !raw.every((w) => typeof w === "string"))
-        return json(res, 400, { error: "Expected { input: string } or { wallets: string[] }" });
-      const addresses = parseAddresses(raw);
-      if (addresses.length === 0) return json(res, 400, { error: "Enter at least one Wallet address" });
-      const format = checkFormat(addresses);
-      // Counted before token accounts are swapped for owners: a swap never adds a Wallet.
-      if (format.valid.length > MAX_WALLETS)
-        return json(res, 400, { error: `You entered ${format.valid.length} Wallets; at most ${MAX_WALLETS} can be viewed at once.` });
-      const checked = await checkAddresses(deps.rpc, format.valid);
-      return json(res, 200, { wallets: await viewWallets(checked.wallets), rejected: [...format.rejected, ...checked.rejected] });
+      const parsed = await parseRequest(req);
+      if ("error" in parsed) return json(res, 400, { error: parsed.error });
+      // All Wallets are read first, so one token lookup covers the whole refresh.
+      const read = await Promise.all(parsed.wallets.map((w) => readWallet(w, parsed.labels)));
+      await createPricer()(read.flatMap((w) => assetsOf(w.venues)));
+      const wallets = read.map(priced);
+      return json(res, 200, { wallets, rejected: parsed.rejected, combined: combine(wallets) });
+    }
+    if (req.method === "POST" && req.url === "/api/view/stream") {
+      const parsed = await parseRequest(req);
+      if ("error" in parsed) return json(res, 400, { error: parsed.error });
+      // Newline-delimited JSON: a start line, one line per Wallet as it finishes, then the combined view.
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      const send = (line: unknown) => res.write(JSON.stringify(line) + "\n");
+      send({ type: "start", wallets: parsed.wallets.map((w) => w.wallet), rejected: parsed.rejected });
+      const price = createPricer();
+      const done = await Promise.all(
+        parsed.wallets.map(async (w) => {
+          const read = await readWallet(w, parsed.labels);
+          await price(assetsOf(read.venues));
+          const wallet = priced(read);
+          send({ type: "wallet", wallet });
+          return wallet;
+        }),
+      );
+      send({ type: "done", combined: combine(done) });
+      return res.end();
     }
     json(res, 404, { error: "Not found" });
   }
 
   return createServer((req, res) => {
-    handle(req, res).catch((err) => json(res, 500, { error: String(err?.message ?? err) }));
+    handle(req, res).catch((err) => {
+      if (res.headersSent) return res.end(JSON.stringify({ type: "error", error: String(err?.message ?? err) }) + "\n");
+      json(res, 500, { error: String(err?.message ?? err) });
+    });
   });
-}
-
-/** Sum of priced assets. Unpriced assets never count; with nothing priced the total is unknown (null), not $0. */
-function totalOf(venueResults: VenueResult[]): number | null {
-  let total: number | null = null;
-  for (const v of venueResults)
-    for (const account of v.tradingAccounts)
-      for (const asset of account.assets) if (typeof asset.usdValue === "number") total = (total ?? 0) + asset.usdValue;
-  return total;
 }
 
 function json(res: ServerResponse, status: number, body: unknown) {

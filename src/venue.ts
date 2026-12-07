@@ -5,6 +5,8 @@ export type VenueStatus = "green" | "yellow" | "red";
 export interface TradingAccount {
   address: string;
   kind: string;
+  /** How the Venue itself names this Trading Account (for example "subaccount 2"), so it can be matched on the Venue's site. */
+  id: string;
 }
 
 export interface Asset {
@@ -43,6 +45,8 @@ export interface VenueResult {
   slot: number | null;
   fetchedAt: number;
   tradingAccounts: (TradingAccount & { assets: PricedAsset[] })[];
+  /** Sum of priced assets at this Venue; null when nothing is priced. */
+  totalUsd: number | null;
   error?: string;
 }
 

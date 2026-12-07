@@ -1,6 +1,7 @@
 // Seam 1: the HTTP API, driven as the web page drives it, with fakes for the RPC, the Jupiter token lookup and the clock.
 import { afterEach, describe, expect, it } from "vitest";
-import { SOL_MINT, TOKEN_PROGRAM } from "../src/venues/holdings.js";
+import { SOL_MINT, TOKEN_PROGRAM, createHoldingsVenue } from "../src/venues/holdings.js";
+import { createFakeVenue } from "../src/venues/fake.js";
 import { encodeBase58 } from "../src/address.js";
 import { startTestServer, fakeRpc, walletRpc, byWalletRpc, accountRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
 
@@ -41,15 +42,22 @@ describe("POST /api/view", () => {
                 {
                   address: WALLET,
                   kind: "wallet",
+                  id: "Wallet",
                   assets: [{ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "2.5", decimals: 9, usdValue: 375 }],
                 },
               ],
+              totalUsd: 375,
             },
           ],
           totalUsd: 375,
         },
       ],
       rejected: [],
+      combined: {
+        totalUsd: 375,
+        venues: [{ venue: "holdings", totalUsd: 375 }],
+        assets: [{ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "2.5", usdValue: 375 }],
+      },
     });
   });
 
@@ -260,3 +268,131 @@ describe("POST /api/view address checks", () => {
     expect(html).toContain('id="show-small"');
   });
 });
+
+describe("POST /api/view views, labels and Trading Accounts", () => {
+  const perps = () =>
+    createFakeVenue({
+      name: "fake-perps",
+      accounts: {
+        [WALLET]: [
+          { address: fakeAddress(100), kind: "trading", id: "subaccount 0", assets: [{ symbol: "USDC", name: "USD Coin", mint: USDC, amount: "50", decimals: 6 }] },
+          { address: fakeAddress(102), kind: "trading", id: "subaccount 2", assets: [{ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "1", decimals: 9 }] },
+        ],
+        [WALLET_2]: [
+          { address: fakeAddress(200), kind: "trading", id: "subaccount 0", assets: [{ symbol: "USDC", name: "USD Coin", mint: USDC, amount: "25", decimals: 6 }] },
+        ],
+      },
+    });
+  const deps = () => ({
+    rpc: byWalletRpc({
+      [WALLET]: walletRpc({ lamports: 2_000_000_000, tokens: [{ mint: USDC, amount: "10000000", decimals: 6 }] }),
+      [WALLET_2]: walletRpc({ lamports: 1_000_000_000 }),
+    }),
+    tokens: fakeTokens({ [SOL_MINT]: 100, [USDC]: 1 }),
+    clock: fakeClock(0),
+  });
+
+  it("shows each Wallet broken down by Venue, with Trading Account identifiers", async () => {
+    server = await startTestServer({ ...deps(), venues: [createHoldingsVenue({ rpc: deps().rpc }), perps()] });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    const [holdings, fake] = res.body.wallets[0].venues;
+    expect(holdings).toMatchObject({ venue: "holdings", totalUsd: 210 });
+    expect(fake).toMatchObject({ venue: "fake-perps", status: "green", totalUsd: 150 });
+    expect(fake.tradingAccounts.map((a: any) => [a.id, a.address])).toEqual([
+      ["subaccount 0", fakeAddress(100)],
+      ["subaccount 2", fakeAddress(102)],
+    ]);
+    expect(res.body.wallets[0].totalUsd).toBe(360);
+  });
+
+  it("combines two Wallets across Holdings and the fake Venue, per Venue and per asset", async () => {
+    server = await startTestServer({ ...deps(), venues: [createHoldingsVenue({ rpc: deps().rpc }), perps()] });
+    const res = await server.post("/api/view", { wallets: [WALLET, WALLET_2] });
+    expect(res.body.combined).toEqual({
+      totalUsd: 485,
+      venues: [
+        { venue: "holdings", totalUsd: 310 },
+        { venue: "fake-perps", totalUsd: 175 },
+      ],
+      assets: [
+        { mint: SOL_MINT, symbol: "SOL", name: "Solana", amount: "4", usdValue: 400 },
+        { mint: USDC, symbol: "USDC", name: "USD Coin", amount: "85", usdValue: 85 },
+      ],
+    });
+  });
+
+  it("keeps unpriced assets out of combined totals and shows them separately", async () => {
+    server = await startTestServer({
+      rpc: byWalletRpc({
+        [WALLET]: walletRpc({ lamports: 0, tokens: [{ mint: SPAM, amount: "1000000", decimals: 6 }] }),
+        [WALLET_2]: walletRpc({ lamports: 0, tokens: [{ mint: SPAM, amount: "2000000", decimals: 6 }] }),
+      }),
+      tokens: fakeTokens({ [SOL_MINT]: 100 }),
+      clock: fakeClock(0),
+    });
+    const res = await server.post("/api/view", { wallets: [WALLET, WALLET_2] });
+    expect(res.body.combined.totalUsd).toBe(0);
+    expect(res.body.combined.assets).toContainEqual({ mint: SPAM, symbol: null, name: null, amount: "3", usdValue: "unpriced" });
+  });
+
+  it("carries a label for each Wallet", async () => {
+    server = await startTestServer(deps());
+    const res = await server.post("/api/view", { wallets: [WALLET, WALLET_2], labels: { [WALLET]: " Treasury " } });
+    expect(res.body.wallets[0].label).toBe("Treasury");
+    expect(res.body.wallets[1].label).toBeUndefined();
+  });
+
+  it("refuses labels that are not text", async () => {
+    server = await startTestServer(deps());
+    expect((await server.post("/api/view", { wallets: [WALLET], labels: { [WALLET]: 3 } })).status).toBe(400);
+  });
+
+  it("streams results Wallet by Wallet, so a slow Wallet doesn't hold up the rest", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    const rpc = deps().rpc;
+    server = await startTestServer({
+      ...deps(),
+      rpc: {
+        async call(method, params) {
+          if (method === "getBalance" && params[0] === WALLET) await slow;
+          return rpc.call(method, params);
+        },
+      },
+    });
+    const res = await fetch(server.url + "/api/view/stream", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ wallets: [WALLET, WALLET_2], labels: { [WALLET_2]: "Trading" } }),
+    });
+    expect(res.headers.get("content-type")).toMatch(/ndjson/);
+    const lines = readLines(res.body!);
+    expect(await lines.next()).toMatchObject({ value: { type: "start", wallets: [WALLET, WALLET_2], rejected: [] } });
+    expect(await lines.next()).toMatchObject({ value: { type: "wallet", wallet: { wallet: WALLET_2, label: "Trading", totalUsd: 100 } } });
+    release();
+    expect(await lines.next()).toMatchObject({ value: { type: "wallet", wallet: { wallet: WALLET, totalUsd: 210 } } });
+    expect(await lines.next()).toMatchObject({ value: { type: "done", combined: { totalUsd: 310 } } });
+    expect((await lines.next()).done).toBe(true);
+  });
+
+  it("streams an error line for bad input", async () => {
+    server = await startTestServer(deps());
+    const res = await fetch(server.url + "/api/view/stream", { method: "POST", body: JSON.stringify({ input: "" }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/at least one/i);
+  });
+});
+
+async function* readLines(body: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let i;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, i);
+      buffer = buffer.slice(i + 1);
+      if (line) yield JSON.parse(line);
+    }
+  }
+}

@@ -17,7 +17,7 @@ async function readFixture(name: string) {
 describe("Holdings Venue (recorded mainnet)", () => {
   it("reads a Wallet with SOL only", async () => {
     const { fixture, accounts, result } = await readFixture("sol-only");
-    expect(accounts).toEqual([{ address: fixture.wallet, kind: "wallet" }]);
+    expect(accounts).toEqual([{ address: fixture.wallet, kind: "wallet", id: "Wallet" }]);
     expect(result.slot).toBe(478648672);
     expect(result.tradingAccounts[0]!.assets).toEqual([
       { symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "0.990721984", decimals: 9 },

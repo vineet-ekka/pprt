@@ -13,6 +13,9 @@
     .error { color: #b00; }
     .warning { color: #8a5a00; }
     .note { color: #555; }
+    .addr { font-size: .75em; color: #555; }
+    section { margin-top: 2rem; }
+    .combined { background: #f6f6f6; padding: .5rem 1rem; }
   </style>
 </head>
 <body>
@@ -28,49 +31,97 @@
     const out = document.getElementById("out");
     const showSmall = document.getElementById("show-small");
     const usd = (v) => v.toLocaleString(undefined, { style: "currency", currency: "USD" });
+    const total = (v) => (v === null ? "unknown" : usd(v));
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const name = (asset) => asset.symbol ?? asset.mint.slice(0, 4) + "…" + asset.mint.slice(-4);
     const row = (asset, value) =>
       `<tr><td title="${esc((asset.name ? asset.name + " · " : "") + asset.mint)}">${esc(name(asset))}</td><td>${esc(asset.amount)}</td><td>${value}</td></tr>`;
     const SOL_MINT = "So11111111111111111111111111111111111111112"; // SOL is always shown
-    let last = null;
+    const labels = {}; // label by Wallet, kept on the page and sent with each request
+    let view = null; // { order, wallets: { [wallet]: result }, rejected, combined }
+
+    /** Priced assets (small ones hidden unless asked), a hidden count, and unpriced assets listed apart. */
+    function assetTables(assets) {
+      const priced = assets.filter((a) => typeof a.usdValue === "number").sort((a, b) => b.usdValue - a.usdValue);
+      const unpriced = assets.filter((a) => a.usdValue === "unpriced");
+      const shown = showSmall.checked ? priced : priced.filter((a) => a.usdValue >= 1 || a.mint === SOL_MINT);
+      const hidden = priced.length - shown.length;
+      return `<table><tr><th>Asset</th><th>Amount</th><th>Value</th></tr>${shown.map((a) => row(a, usd(a.usdValue))).join("")}</table>
+        ${hidden ? `<p>${hidden} token(s) under $1 hidden.</p>` : ""}
+        ${unpriced.length ? `<details><summary>${unpriced.length} with no known price (not in total)</summary>
+          <table>${unpriced.map((a) => row(a, "unpriced")).join("")}</table></details>` : ""}`;
+    }
+
+    const title = (wallet) => labels[wallet]
+      ? `${esc(labels[wallet])} <code class="addr">${esc(wallet)}</code>`
+      : `<code>${esc(wallet)}</code>`;
+
+    function renderCombined() {
+      const c = view.combined;
+      if (!c) return `<section class="combined"><h2>All Wallets</h2><p>Loading… (${Object.keys(view.wallets).length} of ${view.order.length} Wallets)</p></section>`;
+      return `<section class="combined"><h2>All Wallets: ${total(c.totalUsd)}</h2>
+        <p>${view.order.map((w) => labels[w] ? esc(labels[w]) : `<code>${esc(w.slice(0, 4))}…${esc(w.slice(-4))}</code>`).join(", ")}</p>
+        <h3>By Venue</h3>
+        <table><tr><th>Venue</th><th>Value</th></tr>${c.venues.map((v) => `<tr><td>${esc(v.venue)}</td><td>${total(v.totalUsd)}</td></tr>`).join("")}</table>
+        <h3>By asset</h3>${assetTables(c.assets)}</section>`;
+    }
+
+    function renderWallet(address) {
+      const wallet = view.wallets[address];
+      const labelInput = `<label>Label <input class="label" data-wallet="${esc(address)}" value="${esc(labels[address] ?? "")}" maxlength="60" placeholder="e.g. Treasury" /></label>`;
+      if (!wallet) return `<section class="wallet"><h2>${title(address)}</h2>${labelInput}<p>Loading…</p></section>`;
+      return `<section class="wallet"><h2>${title(address)}: ${total(wallet.totalUsd)}</h2>${labelInput}
+        ${wallet.note ? `<p class="note">${esc(wallet.note)}</p>` : ""}
+        ${wallet.warning ? `<p class="warning">${esc(wallet.warning)}</p>` : ""}
+        ${wallet.venues.map((v) => `<h3>${esc(v.venue)}: ${v.status === "red" ? `<span class="error">unavailable</span>` : total(v.totalUsd)}</h3>
+          ${v.tradingAccounts.map((a) => `<h4>${esc(a.id)} <code class="addr">${esc(a.address)}</code></h4>${assetTables(a.assets)}`).join("")}`).join("")}
+      </section>`;
+    }
 
     function render() {
-      if (!last) return;
-      const rejected = last.rejected.map((r) =>
+      if (!view) return;
+      const rejected = view.rejected.map((r) =>
         `<p class="error">Not loaded: <code>${esc(r.address)}</code>: ${esc(r.reason)}</p>`).join("");
-      out.innerHTML = rejected + last.wallets.map((wallet) => {
-        const failed = wallet.venues.filter((v) => v.status === "red");
-        const assets = wallet.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets));
-        const priced = assets.filter((a) => typeof a.usdValue === "number").sort((a, b) => b.usdValue - a.usdValue);
-        const unpriced = assets.filter((a) => a.usdValue === "unpriced");
-        const shown = showSmall.checked ? priced : priced.filter((a) => a.usdValue >= 1 || a.mint === SOL_MINT);
-        const hidden = priced.length - shown.length;
-        return `<h2>${esc(wallet.wallet)}</h2>
-          ${wallet.note ? `<p class="note">${esc(wallet.note)}</p>` : ""}
-          ${wallet.warning ? `<p class="warning">${esc(wallet.warning)}</p>` : ""}
-          ${failed.map((v) => `<p class="error">${esc(v.venue)}: unavailable</p>`).join("")}
-          <table><tr><th>Asset</th><th>Amount</th><th>Value</th></tr>${shown.map((a) => row(a, usd(a.usdValue))).join("")}</table>
-          ${hidden ? `<p>${hidden} token(s) under $1 hidden.</p>` : ""}
-          <p><strong>Total: ${wallet.totalUsd === null ? "unknown" : usd(wallet.totalUsd)}</strong></p>
-          ${unpriced.length ? `<h3>No known price (not in total)</h3>
-            <table><tr><th>Asset</th><th>Amount</th><th></th></tr>${unpriced.map((a) => row(a, "unpriced")).join("")}</table>` : ""}`;
-      }).join("");
+      out.innerHTML = rejected + (view.order.length > 1 ? renderCombined() : "") + view.order.map(renderWallet).join("");
     }
 
     showSmall.addEventListener("change", render);
+    // A label applies when its field is left (change event), in both the Wallet and the combined view.
+    out.addEventListener("change", (e) => {
+      if (!e.target.classList.contains("label")) return;
+      const label = e.target.value.trim();
+      if (label) labels[e.target.dataset.wallet] = label;
+      else delete labels[e.target.dataset.wallet];
+      render();
+    });
+
     document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      out.textContent = "Loading…";
-      const res = await fetch("/api/view", {
+      view = null;
+      out.textContent = "Checking addresses…";
+      const res = await fetch("/api/view/stream", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ input: document.getElementById("wallet").value }),
+        body: JSON.stringify({ input: document.getElementById("wallet").value, labels }),
       });
-      const body = await res.json();
-      if (!res.ok) { last = null; out.innerHTML = `<p class="error">${esc(body.error)}</p>`; return; }
-      last = body;
-      render();
+      if (!res.ok) { out.innerHTML = `<p class="error">${esc((await res.json()).error)}</p>`; return; }
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        for (const line of lines.filter(Boolean)) {
+          const msg = JSON.parse(line);
+          if (msg.type === "start") view = { order: msg.wallets, wallets: {}, rejected: msg.rejected, combined: null };
+          else if (msg.type === "wallet") view.wallets[msg.wallet.wallet] = msg.wallet;
+          else if (msg.type === "done") view.combined = msg.combined;
+          else if (msg.type === "error") view.rejected.push({ address: "", reason: msg.error });
+          render();
+        }
+      }
     });
   </script>
 </body>

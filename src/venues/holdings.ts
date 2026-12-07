@@ -26,7 +26,7 @@ export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
   return {
     name: "holdings",
     async discover(wallet) {
-      return [{ address: wallet, kind: "wallet" }];
+      return [{ address: wallet, kind: "wallet", id: "Wallet" }];
     },
     async read(wallet, tradingAccounts) {
       try {

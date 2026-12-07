@@ -11,7 +11,7 @@ npm install
 RPC_URL=https://api.mainnet-beta.solana.com npm run dev
 ```
 
-Then open http://localhost:3000. `RPC_URL` picks the Solana RPC (defaults to the public mainnet one); `PORT` picks the port. Token names and prices come from Jupiter, which works without a key at a low rate limit; set `JUPITER_API_KEY` (free at https://developers.jup.ag/portal) to raise it.
+Then open http://localhost:3000. `RPC_URL` picks the Solana RPC (defaults to the public mainnet one); `PORT` picks the port. Token names and prices come from Jupiter, which works without a key at a low rate limit; set `JUPITER_API_KEY` (free at https://developers.jup.ag/portal) to raise it. Set `FAKE_VENUE=1` to add a made-up second Venue with Trading Accounts, for trying the combined view.
 
 **Cloud sandbox:** outbound traffic goes through a proxy, and Node's `fetch` ignores it unless you set `NODE_USE_ENV_PROXY=1`:
 
