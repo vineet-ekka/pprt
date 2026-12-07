@@ -61,15 +61,25 @@
 
     /* Results */
     #out { margin-top: 1rem; }
-    #out > section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 1.5rem; margin-top: 1rem; }
-    .combined { background: var(--ink) !important; color: #fff; border: 0 !important; }
-    .combined h2 { font-size: 2.6rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
-    .combined h3 { color: #A9B4C8; font-weight: 500; }
-    .combined code, .combined p { color: #C9D2E0; }
-    .combined td, .combined th { border-color: #2C3A57; }
-    .combined th { color: #A9B4C8; }
-    .wallet label { display: block; max-width: 18rem; margin-bottom: .5rem; }
-    .wallet .label { margin-top: .2rem; padding: .35rem .6rem; font-size: .9rem; }
+    /* One Wallet: the detail pane alone. Several: a Wallet list on the left, the picked one (or all) on the right. */
+    .results { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .results.single { grid-template-columns: minmax(0, 1fr); }
+    .picker { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: .3rem; }
+    .picker button {
+      margin: 0; width: 100%; display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; text-align: left;
+      background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    }
+    .picker button:hover:not(:disabled) { filter: none; border-color: var(--muted); }
+    .picker button[aria-current=true] { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--accent); }
+    .picker .who { display: flex; flex-direction: column; gap: .2rem; min-width: 0; overflow-wrap: anywhere; }
+    .picker .dots .status { margin-right: .2rem; }
+    .picker .sum { font-weight: 700; white-space: nowrap; }
+    .pane { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 1.5rem; }
+    .pane h2 { margin: 0; }
+    .big { font-size: 2.6rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; margin: .25rem 0 .75rem; }
+    .chips span { display: inline-block; margin: 0 .4rem .4rem 0; padding: .2rem .7rem; border-radius: 999px; background: var(--accent-soft); }
+    .pane label { display: block; max-width: 18rem; margin: .5rem 0; }
+    .pane .label { margin-top: .2rem; padding: .35rem .6rem; font-size: .9rem; }
 
     table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
     th { font-size: .8rem; font-weight: 500; color: var(--muted); }
@@ -97,10 +107,14 @@
     #history .legend span { margin-right: 1em; white-space: nowrap; }
     #history .legend i { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .3em; vertical-align: middle; }
 
+    @media (max-width: 720px) {
+      .results { grid-template-columns: minmax(0, 1fr); }
+      .picker { position: static; }
+    }
     @media (max-width: 560px) {
       body { padding-top: 1.5rem; }
-      .combined h2 { font-size: 2rem; }
-      #out > section { padding: 1rem; }
+      .big { font-size: 2rem; }
+      .pane { padding: 1rem; }
     }
   </style>
 </head>
@@ -179,30 +193,38 @@
           <table>${unpriced.map((a) => row(a, "unpriced")).join("")}</table></details>` : ""}`;
     }
 
-    const title = (wallet) => labels[wallet]
-      ? `${esc(labels[wallet])} <code class="addr">${esc(wallet)}</code>`
-      : `<code>${esc(wallet)}</code>`;
+    const short = (w) => labels[w] ? esc(labels[w]) : `<code>${esc(w.slice(0, 4))}…${esc(w.slice(-4))}</code>`;
+    let picked = "all"; // "all" or a Wallet address: what the detail pane shows when there are several Wallets
 
     function renderCombined() {
       const c = view.combined;
-      if (!c) return `<section class="combined"><h2>All Wallets</h2><p>Loading… (${Object.keys(view.wallets).length} of ${view.order.length} Wallets)</p></section>`;
-      return `<section class="combined"><h2>All Wallets: ${total(c.totalUsd)}</h2>
-        <p>${view.order.map((w) => labels[w] ? esc(labels[w]) : `<code>${esc(w.slice(0, 4))}…${esc(w.slice(-4))}</code>`).join(", ")}</p>
-        <h3>By Venue</h3>
-        <table><tr><th>Venue</th><th>Value</th></tr>${c.venues.map((v) => `<tr><td>${esc(v.venue)}</td><td>${total(v.totalUsd)}</td></tr>`).join("")}</table>
-        <h3>By asset</h3>${assetTables(c.assets)}</section>`;
+      if (!c) return `<h2>All Wallets</h2><p>Loading… (${Object.keys(view.wallets).length} of ${view.order.length} Wallets)</p>`;
+      return `<h2>All Wallets</h2><div class="big">${total(c.totalUsd)}</div>
+        <div class="chips">${c.venues.map((v) => `<span>${esc(v.venue)} <b>${total(v.totalUsd)}</b></span>`).join("")}</div>
+        ${assetTables(c.assets)}`;
     }
 
     function renderWallet(address) {
       const wallet = view.wallets[address];
+      const heading = labels[address] ? `<h2>${esc(labels[address])}</h2><code class="addr">${esc(address)}</code>` : `<h2><code>${esc(address)}</code></h2>`;
       const labelInput = `<label>Label <input class="label" data-wallet="${esc(address)}" value="${esc(labels[address] ?? "")}" maxlength="60" placeholder="e.g. Treasury" /></label>`;
-      if (!wallet) return `<section class="wallet"><h2>${title(address)}</h2>${labelInput}<p>Loading…</p></section>`;
-      return `<section class="wallet"><h2>${title(address)}: ${total(wallet.totalUsd)}</h2>${labelInput}
+      if (!wallet) return `${heading}${labelInput}<p>Loading…</p>`;
+      return `${heading}${labelInput}<div class="big">${total(wallet.totalUsd)}</div>
         ${wallet.note ? `<p class="note">${esc(wallet.note)}</p>` : ""}
         ${wallet.warning ? `<p class="warning">${esc(wallet.warning)}</p>` : ""}
         ${wallet.venues.map((v) => `<h3>${venueBadge(v)}${esc(v.venue)}: ${v.status === "red" ? `<span class="error">unavailable</span>` : total(v.totalUsd)} ${updated(v)}</h3>
-          ${v.tradingAccounts.map((a) => `<h4>${esc(a.id)} <code class="addr">${esc(a.address)}</code></h4>${assetTables(a.assets)}`).join("")}`).join("")}
-      </section>`;
+          ${v.tradingAccounts.map((a) => `<h4>${esc(a.id)} <code class="addr">${esc(a.address)}</code></h4>${assetTables(a.assets)}`).join("")}`).join("")}`;
+    }
+
+    function renderPicker() {
+      const item = (key, who, sum) =>
+        `<button type="button" data-pick="${esc(key)}" aria-current="${picked === key}"><span class="who">${who}</span><span class="sum">${sum}</span></button>`;
+      return `<nav class="picker" aria-label="Wallets">
+        ${item("all", "All Wallets", view.combined ? total(view.combined.totalUsd) : "…")}
+        ${view.order.map((w) => {
+          const d = view.wallets[w];
+          return item(w, `${short(w)}<span class="dots">${d ? d.venues.map(venueBadge).join("") : ""}</span>`, d ? total(d.totalUsd) : "…");
+        }).join("")}</nav>`;
     }
 
     function render() {
@@ -211,10 +233,18 @@
         `<p class="error">Not loaded: <code>${esc(r.address)}</code>: ${esc(r.reason)}</p>`).join("");
       const snapshot = view.snapshotAt === undefined ? ""
         : `<p class="snapshot">Showing the saved Snapshot from <span class="ago" data-fetched="${view.snapshotAt}" data-word="">${ago(Date.now() - view.snapshotAt)}</span>; updating…</p>`;
-      out.innerHTML = snapshot + rejected + (view.order.length > 1 ? renderCombined() : "") + view.order.map(renderWallet).join("");
+      const several = view.order.length > 1;
+      if (!several || !view.order.includes(picked)) picked = several ? "all" : view.order[0];
+      const pane = picked === "all" ? renderCombined() : renderWallet(picked);
+      out.innerHTML = snapshot + rejected + (view.order.length === 0 ? ""
+        : `<div class="results${several ? "" : " single"}">${several ? renderPicker() : ""}<section class="pane">${pane}</section></div>`);
     }
 
     showSmall.addEventListener("change", render);
+    out.addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-pick]");
+      if (pick) { picked = pick.dataset.pick; render(); }
+    });
     // A label applies when its field is left (change event), in both the Wallet and the combined view.
     out.addEventListener("change", (e) => {
       if (!e.target.classList.contains("label")) return;

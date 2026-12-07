@@ -206,7 +206,8 @@ export function createAppServer(deps: AppDeps) {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
+    const path = (req.url ?? "/").split("?")[0];
+    if (req.method === "GET" && (path === "/" || path === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       // The freshness rule lives in src/status.ts; the page is given it rather than keeping its own copy.
       return res.end((await readFile(PAGE, "utf8")).replace("__FRESH_MS__", String(FRESH_MS)));
