@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import type { Chain, Clock, TokenInfoService } from "./ports.js";
 import type { Venue } from "./venue.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
-import { FRESH_MS, agedStatus } from "./status.js";
-import type { Portfolio, PortfolioStore, PortfolioWallet, Snapshot } from "./portfolios.js";
-import { createViewReader, type Labels, type View } from "./view.js";
+import { FRESH_MS } from "./status.js";
+import type { Portfolio, PortfolioStore, PortfolioWallet } from "./portfolios.js";
+import { asOf, snapshotOf } from "./snapshot.js";
+import { createViewReader, type Labels } from "./view.js";
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses } from "./address.js";
 
 export interface AppDeps {
@@ -43,11 +44,7 @@ export function createAppServer(deps: AppDeps) {
     const takenAt = deps.clock.now();
     const labels: Labels = Object.fromEntries(portfolio.wallets.filter((w) => w.label).map((w) => [w.wallet, w.label!]));
     const view = await views.read(portfolio.wallets.map((w) => ({ wallet: w.wallet })), labels);
-    const totals = {
-      totalUsd: view.combined.totalUsd,
-      wallets: view.wallets.map((w) => ({ wallet: w.wallet, totalUsd: w.totalUsd, venues: w.venues.map((v) => ({ venue: v.venue, totalUsd: v.totalUsd })) })),
-    };
-    deps.portfolios.saveSnapshot(id, { takenAt, totals, detail: view });
+    deps.portfolios.saveSnapshot(id, snapshotOf(view, takenAt));
   }
 
   let running: Promise<void> | undefined;
@@ -67,14 +64,6 @@ export function createAppServer(deps: AppDeps) {
     return running;
   }
 
-  /** The latest Snapshot as of now, with each Venue Status aged to match. */
-  function snapshotView(snapshot: Snapshot | undefined) {
-    if (!snapshot?.detail) return null;
-    const now = deps.clock.now();
-    const view = snapshot.detail as View;
-    for (const w of view.wallets) for (const v of w.venues) v.status = agedStatus({ status: v.status, fetchedAt: v.fetchedAt, now });
-    return { takenAt: snapshot.takenAt, ...view };
-  }
 
   /** Reads the request body as JSON; returns an error to send as 400 if it isn't. */
   async function readJson(req: IncomingMessage): Promise<{ body: Record<string, unknown> } | { error: string }> {
@@ -198,11 +187,10 @@ export function createAppServer(deps: AppDeps) {
     if (req.method === "GET" && req.url === "/api/portfolio") {
       // Opening keeps the background refresh going, or resumes it after a 30-day pause.
       deps.portfolios.markOpened(id, deps.clock.now());
-      return json(res, 200, { portfolio, snapshot: snapshotView(deps.portfolios.latestSnapshot(id)) });
+      return json(res, 200, { portfolio, snapshot: asOf(deps.portfolios.latestSnapshot(id), deps.clock.now()) });
     }
     if (req.method === "GET" && req.url === "/api/portfolio/history") {
-      const points = deps.portfolios.history(id).map((s) => ({ takenAt: s.takenAt, ...(s.totals as object) }));
-      return json(res, 200, { points });
+      return json(res, 200, { points: deps.portfolios.history(id) });
     }
     if (req.method === "PATCH" && req.url === "/api/portfolio") return updatePortfolio(req, res, id, portfolio);
     if (req.method === "POST" && req.url === "/api/portfolio/link") {

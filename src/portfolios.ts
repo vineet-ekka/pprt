@@ -2,6 +2,7 @@
 // so a leaked database doesn't reveal working links.
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { HistoryPoint, Snapshot } from "./snapshot.js";
 
 export interface PortfolioWallet {
   wallet: string;
@@ -29,7 +30,7 @@ export interface PortfolioStore {
   saveSnapshot(id: string, snapshot: Snapshot): void;
   latestSnapshot(id: string): Snapshot | undefined;
   /** Every Snapshot's totals, oldest first, for the value history chart. */
-  history(id: string): { takenAt: number; totals: unknown }[];
+  history(id: string): HistoryPoint[];
   /**
    * Thins out history for every Portfolio: Snapshots taken before `reduceBefore` are cut to the last one in each
    * clock hour, and those taken before `deleteBefore` are deleted. A Portfolio's latest Snapshot is always kept.
@@ -44,12 +45,6 @@ export interface PortfolioStore {
   dumpForTest(): unknown;
 }
 
-/** A Portfolio's figures at one refresh: `detail` is the full view (Wallets and combined), `totals` the summary kept for history. */
-export interface Snapshot {
-  takenAt: number;
-  totals: unknown;
-  detail: unknown;
-}
 
 const HOUR_MS = 3_600_000;
 const hash = (secret: string) => createHash("sha256").update(secret).digest();
@@ -173,7 +168,7 @@ export function openPortfolioStore(path: string): PortfolioStore {
         taken_at: number;
         totals: string;
       }[];
-      return rows.map((r) => ({ takenAt: r.taken_at, totals: JSON.parse(r.totals) }));
+      return rows.map((r) => ({ takenAt: r.taken_at, ...JSON.parse(r.totals) }));
     },
     prune({ reduceBefore, deleteBefore }) {
       const notLatest = "taken_at < (SELECT MAX(taken_at) FROM snapshots l WHERE l.portfolio_id = s.portfolio_id)";
