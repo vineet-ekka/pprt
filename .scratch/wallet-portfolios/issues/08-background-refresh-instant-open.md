@@ -4,12 +4,12 @@
 
 **Blocked by:** 06, 07
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each saved Portfolio gets a fresh Snapshot every 5 minutes
-- [ ] Opening a Portfolio shows its latest Snapshot immediately, with its age and Venue Status
-- [ ] Refresh pauses for Portfolios not opened in 30 days, and resumes on the next open
-- [ ] API-level tests drive the schedule, pause and resume with the fake clock
+- [x] Each saved Portfolio gets a fresh Snapshot every 5 minutes
+- [x] Opening a Portfolio shows its latest Snapshot immediately, with its age and Venue Status
+- [x] Refresh pauses for Portfolios not opened in 30 days, and resumes on the next open
+- [x] API-level tests drive the schedule, pause and resume with the fake clock
 
 ## Comments
 
