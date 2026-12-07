@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { createAppServer, type AppDeps } from "../../src/app.js";
 import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "../../src/ports.js";
-import { TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
+import { STAKE_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
 import { SYSTEM_PROGRAM } from "../../src/address.js";
 import { openPortfolioStore } from "../../src/portfolios.js";
 
@@ -31,11 +31,12 @@ export function fixtureRpc(
   };
 }
 
-/** Fake RPC for one Wallet: SOL balance plus token accounts, in the RPC's jsonParsed shape. */
+/** Fake RPC for one Wallet: SOL balance, token accounts and stake accounts, in the RPC's jsonParsed shape. */
 export function walletRpc({
   slot = 1,
   lamports,
   tokens = [],
+  stakes = [],
   history = true,
   tipSlot = slot,
 }: {
@@ -44,6 +45,8 @@ export function walletRpc({
   tipSlot?: number | Error;
   lamports: number;
   tokens?: { mint: string; amount: string; decimals: number; program?: "token" | "token-2022" }[];
+  /** Stake accounts the Wallet can withdraw from. */
+  stakes?: { address: string; lamports: number }[];
   /** Whether the Wallet has any past transactions. */
   history?: boolean;
 }): SolanaRpc {
@@ -71,6 +74,8 @@ export function walletRpc({
           }));
         return { context: { slot }, value } as never;
       }
+      if (method === "getProgramAccounts" && params[0] === STAKE_PROGRAM)
+        return { context: { slot }, value: stakes.map((s) => ({ pubkey: s.address, account: { lamports: s.lamports } })) } as never;
       throw new Error(`walletRpc: unexpected ${method}`);
     },
   };
@@ -81,11 +86,15 @@ export function accountRpc(account: { owner: string; parsed?: unknown }): Solana
   return fakeRpc({ getAccountInfo: { context: { slot: 1 }, value: { owner: account.owner, lamports: 2_039_280, data: account.parsed ? { parsed: account.parsed } : ["", "base64"] } } });
 }
 
-/** Routes each call to the fake RPC for the Wallet in its first parameter; getSlot goes to the first one. */
+/** Routes each call to the fake RPC for its Wallet: the first parameter, or the withdraw-authority filter of a stake lookup. getSlot goes to the first one. */
 export function byWalletRpc(rpcs: Record<string, SolanaRpc>): SolanaRpc {
+  const walletOf = (method: string, params: unknown[]) =>
+    method === "getProgramAccounts"
+      ? (params[1] as { filters: { memcmp: { bytes: string } }[] }).filters[0]!.memcmp.bytes
+      : (params[0] as string);
   return {
     call: (method, params) =>
-      (method === "getSlot" ? Object.values(rpcs)[0]! : rpcs[params[0] as string]!).call(method, params),
+      (method === "getSlot" ? Object.values(rpcs)[0]! : rpcs[walletOf(method, params)]!).call(method, params),
   };
 }
 

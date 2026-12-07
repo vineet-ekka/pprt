@@ -73,6 +73,19 @@ describe("POST /api/view", () => {
     expect(res.body.wallets[0].totalUsd).toBe(112.5);
   });
 
+  it("shows native stake per stake account and adds it to the total", async () => {
+    server = await startTestServer({
+      rpc: walletRpc({ lamports: 1_000_000_000, stakes: [{ address: "StakeA", lamports: 2_500_000_000 }, { address: "StakeB", lamports: 500_000_000 }] }),
+      tokens: fakeTokens({ [SOL_MINT]: 100 }),
+      clock: fakeClock(0),
+    });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    const accounts = res.body.wallets[0].venues[0].tradingAccounts;
+    expect(accounts.map((a: { kind: string; address: string }) => [a.kind, a.address])).toEqual([["wallet", WALLET], ["stake", "StakeA"], ["stake", "StakeB"]]);
+    expect(accounts[1].assets).toEqual([expect.objectContaining({ symbol: "SOL", amount: "2.5", usdValue: 250 })]);
+    expect(res.body.wallets[0].totalUsd).toBe(400);
+  });
+
   it("names tokens Jupiter knows and leaves unknown ones unnamed", async () => {
     server = await startTestServer({
       rpc: walletRpc({

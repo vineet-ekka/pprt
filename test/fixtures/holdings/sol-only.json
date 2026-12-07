@@ -69,6 +69,36 @@
         },
         "id": 1
       }
+    },
+    {
+      "method": "getProgramAccounts",
+      "params": [
+        "Stake11111111111111111111111111111111111111",
+        {
+          "encoding": "jsonParsed",
+          "commitment": "confirmed",
+          "withContext": true,
+          "filters": [
+            {
+              "memcmp": {
+                "offset": 44,
+                "bytes": "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4"
+              }
+            }
+          ]
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "slot": 478682369,
+            "apiVersion": "4.3.0-beta.2"
+          },
+          "value": []
+        },
+        "id": 1
+      }
     }
   ]
 }

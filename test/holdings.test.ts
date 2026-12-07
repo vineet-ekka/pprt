@@ -37,4 +37,25 @@ describe("Holdings Venue (recorded mainnet)", () => {
     expect(assets).toHaveLength(15);
     expect(assets.some((a) => a.amount === "0")).toBe(false);
   });
+
+  it("reads native stake: one Trading Account per stake account the Wallet can withdraw", async () => {
+    const { fixture, accounts, result } = await readFixture("stake");
+    expect(accounts).toEqual([
+      { address: fixture.wallet, kind: "wallet", id: "Wallet" },
+      { address: "2ep6EGVQSQ6cGcd9a3SbUnHAsBMMY8LQU9Yyev5QC2eL", kind: "stake", id: "Stake account 2ep6…C2eL" },
+    ]);
+    expect(result.slot).toBe(478682367);
+    expect(result.tradingAccounts[1]).toEqual({
+      address: "2ep6EGVQSQ6cGcd9a3SbUnHAsBMMY8LQU9Yyev5QC2eL",
+      kind: "stake",
+      id: "Stake account 2ep6…C2eL",
+      // The whole balance of the stake account, rent reserve included: it all comes back on withdrawal.
+      assets: [{ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "1", decimals: 9 }],
+    });
+  });
+
+  it("a Wallet with no stake has only the Wallet Trading Account", async () => {
+    const { accounts } = await readFixture("tokens");
+    expect(accounts.map((a) => a.kind)).toEqual(["wallet"]);
+  });
 });
