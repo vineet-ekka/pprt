@@ -21,13 +21,14 @@ export function createAppServer(deps: AppDeps) {
     const results = await Promise.all(venues.map((v) => readVenue(v, wallet)));
     const mints = [...new Set(results.flatMap((r) => r.tradingAccounts.flatMap((a) => a.assets.map((x) => x.mint))))];
     const prices = await deps.prices.getUsdPrices(mints);
-    let totalUsd = 0;
+    // Unpriced assets never count; with nothing priced the total is unknown (null), not $0.
+    let totalUsd: number | null = null;
     for (const r of results)
       for (const a of r.tradingAccounts)
         for (const asset of a.assets) {
           const p = prices[asset.mint];
           asset.usdValue = p === undefined ? "unpriced" : Number(asset.amount) * p;
-          if (typeof asset.usdValue === "number") totalUsd += asset.usdValue;
+          if (typeof asset.usdValue === "number") totalUsd = (totalUsd ?? 0) + asset.usdValue;
         }
     return { wallet, venues: results, totalUsd };
   }

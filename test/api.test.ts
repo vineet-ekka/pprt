@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startTestServer, fakeRpc, fakePrices, fakeClock, type TestServer } from "./support/fakes.js";
 
 const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
-const SOL_MINT = "So11111111111111111111111111111111111111112";
+import { SOL_MINT } from "../src/venues/holdings.js";
 
 let server: TestServer | undefined;
 afterEach(async () => server?.close());
@@ -52,7 +52,7 @@ describe("POST /api/view", () => {
     const res = await server.post("/api/view", { wallets: [WALLET] });
     const asset = res.body.wallets[0].venues[0].tradingAccounts[0].assets[0];
     expect(asset.usdValue).toBe("unpriced");
-    expect(res.body.wallets[0].totalUsd).toBe(0);
+    expect(res.body.wallets[0].totalUsd).toBeNull();
   });
 
   it("reports the Venue as red when the RPC fails", async () => {

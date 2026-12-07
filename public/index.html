@@ -41,7 +41,7 @@
           : v.tradingAccounts.flatMap((a) => a.assets.map((x) =>
               `<tr><td>${esc(x.symbol)}</td><td>${esc(x.amount)}</td><td>${usd(x.usdValue)}</td></tr>`)));
         return `<h2>${esc(w.wallet)}</h2><table><tr><th>Asset</th><th>Amount</th><th>Value</th></tr>${rows.join("")}</table>
-          <p><strong>Total: ${usd(w.totalUsd)}</strong></p>`;
+          <p><strong>Total: ${w.totalUsd === null ? "unknown" : usd(w.totalUsd)}</strong></p>`;
       }).join("");
     });
   </script>
