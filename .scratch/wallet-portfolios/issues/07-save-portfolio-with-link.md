@@ -15,3 +15,7 @@
 - [ ] Link secrets are stored only as hashes
 - [ ] The browser shows a "My Portfolios" list of Portfolios created or opened there
 - [ ] API-level tests cover saving, editing, the new link, old-link refusal and deletion
+
+## Comments
+
+- From the ticket 05 review: labels are matched to the final Wallet address. If the user types a token account that is replaced by its owning Wallet, the label is dropped (`parseRequest` in `src/app.ts`). Portfolio Wallets store labels, so carry the label over when an address is swapped.

@@ -10,3 +10,7 @@
 - [ ] Opening a Portfolio shows its latest Snapshot immediately, with its age and Venue Status
 - [ ] Refresh pauses for Portfolios not opened in 30 days, and resumes on the next open
 - [ ] API-level tests drive the schedule, pause and resume with the fake clock
+
+## Comments
+
+- From the ticket 05 review: in `/api/view/stream`, a token first seen in a Wallet that finishes later is priced by a separate Jupiter lookup (`createPricer` in `src/app.ts`). Totals within one refresh can then mix prices taken at different moments. The spec says prices for one refresh are taken together, so a Snapshot must price every asset in one lookup; `/api/view` already does.
