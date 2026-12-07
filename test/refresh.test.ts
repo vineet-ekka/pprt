@@ -91,7 +91,7 @@ describe("background refresh", () => {
     expect((await open()).snapshot.wallets[0].venues[0].status).toBe("red");
   });
 
-  it("refreshes again soon after the Portfolio's Wallets change", async () => {
+  it("refreshes a Portfolio again soon after it is changed, and leaves unchanged ones alone", async () => {
     const { rpc, clock, server, open } = await setup();
     await server.refreshDue();
     const token = (await server.request("POST", "/api/portfolios", { body: { name: "x", wallets: [WALLET] } })).body.token;
