@@ -24,6 +24,7 @@ export interface PricedAsset extends Asset {
 }
 
 export interface VenueRead {
+  /** The slot the data was read at; compared with the chain tip for the Venue Status. A failed read throws (red). */
   slot: number;
   tradingAccounts: (TradingAccount & { assets: Asset[] })[];
 }
@@ -34,8 +35,6 @@ export interface Venue {
   discover(wallet: string): Promise<TradingAccount[]>;
   /** Read the contents of those Trading Accounts. */
   read(wallet: string, accounts: TradingAccount[]): Promise<VenueRead>;
-  /** The Venue's own status, based on its latest reads. */
-  status(): VenueStatus;
 }
 
 /** The shared result format, per Wallet and Venue. */

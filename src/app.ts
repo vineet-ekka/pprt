@@ -4,6 +4,7 @@ import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "./ports.js";
 import type { PricedAsset, Venue, VenueResult } from "./venue.js";
 import { assetsOf, combine, sumUsd } from "./combine.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
+import { venueStatus } from "./status.js";
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
 export interface AppDeps {
@@ -46,9 +47,12 @@ export function createAppServer(deps: AppDeps) {
     };
   }
 
-  async function readWallet({ wallet, note, warning }: CheckedWallet, labels: Labels) {
+  /** The chain tip, read once per refresh to measure each Venue's RPC lag; null if it can't be read. */
+  const readTip = () => deps.rpc.call<number>("getSlot", [{ commitment: "confirmed" }]).catch(() => null);
+
+  async function readWallet({ wallet, note, warning }: CheckedWallet, labels: Labels, tip: Promise<number | null>) {
     const label = labels[wallet];
-    return { wallet, ...(label && { label }), note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) };
+    return { wallet, ...(label && { label }), note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet, tip))) };
   }
 
   function priced<W extends { venues: VenueResult[] }>(w: W) {
@@ -56,13 +60,13 @@ export function createAppServer(deps: AppDeps) {
     return { ...w, totalUsd: sumUsd(assetsOf(w.venues)) };
   }
 
-  async function readVenue(venue: Venue, wallet: string): Promise<VenueResult> {
+  async function readVenue(venue: Venue, wallet: string, tip: Promise<number | null>): Promise<VenueResult> {
     const fetchedAt = deps.clock.now();
     try {
       const read = await venue.read(wallet, await venue.discover(wallet));
       return {
         venue: venue.name,
-        status: venue.status(),
+        status: venueStatus({ fetchedAt, now: deps.clock.now(), slot: read.slot, tipSlot: await tip }),
         slot: read.slot,
         fetchedAt,
         tradingAccounts: read.tradingAccounts.map((a) => ({
@@ -112,7 +116,8 @@ export function createAppServer(deps: AppDeps) {
       const parsed = await parseRequest(req);
       if ("error" in parsed) return json(res, 400, { error: parsed.error });
       // All Wallets are read first, so one token lookup covers the whole refresh.
-      const read = await Promise.all(parsed.wallets.map((w) => readWallet(w, parsed.labels)));
+      const tip = readTip();
+      const read = await Promise.all(parsed.wallets.map((w) => readWallet(w, parsed.labels, tip)));
       await createPricer()(read.flatMap((w) => assetsOf(w.venues)));
       const wallets = read.map(priced);
       return json(res, 200, { wallets, rejected: parsed.rejected, combined: combine(wallets) });
@@ -125,9 +130,10 @@ export function createAppServer(deps: AppDeps) {
       const send = (line: unknown) => res.write(JSON.stringify(line) + "\n");
       send({ type: "start", wallets: parsed.wallets.map((w) => w.wallet), rejected: parsed.rejected });
       const price = createPricer();
+      const tip = readTip();
       const done = await Promise.all(
         parsed.wallets.map(async (w) => {
-          const read = await readWallet(w, parsed.labels);
+          const read = await readWallet(w, parsed.labels, tip);
           await price(assetsOf(read.venues));
           const wallet = priced(read);
           send({ type: "wallet", wallet });

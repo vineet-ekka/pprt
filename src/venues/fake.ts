@@ -8,11 +8,17 @@ export function createFakeVenue({
   name = "fake-perps",
   accounts,
   slot = 1,
+  fail,
+  onRead,
 }: {
   name?: string;
   /** Trading Accounts per Wallet; a Wallet not listed has none. */
   accounts: Record<string, (TradingAccount & { assets: Asset[] })[]> | FakeAccounts;
   slot?: number;
+  /** When set, every read fails with this error (red Venue Status). */
+  fail?: Error;
+  /** Called during each read, e.g. to move a fake clock as if the read were slow. */
+  onRead?: () => void;
 }): Venue {
   const find: FakeAccounts = typeof accounts === "function" ? accounts : (wallet) => accounts[wallet] ?? [];
   return {
@@ -21,13 +27,14 @@ export function createFakeVenue({
       return find(wallet).map(({ address, kind, id }) => ({ address, kind, id }));
     },
     async read(wallet, tradingAccounts) {
+      onRead?.();
+      if (fail) throw fail;
       const byAddress = new Map(find(wallet).map((a) => [a.address, a]));
       return {
         slot,
         tradingAccounts: tradingAccounts.map((a) => ({ ...a, assets: (byAddress.get(a.address)?.assets ?? []).map((x) => ({ ...x })) })),
       };
     },
-    status: () => "green",
   };
 }
 

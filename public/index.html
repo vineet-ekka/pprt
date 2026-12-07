@@ -16,6 +16,9 @@
     .addr { font-size: .75em; color: #555; }
     section { margin-top: 2rem; }
     .combined { background: #f6f6f6; padding: .5rem 1rem; }
+    .status { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .3em; }
+    .status.green { background: #2a2; } .status.yellow { background: #db0; } .status.red { background: #d22; }
+    .ago { font-size: .75em; font-weight: normal; color: #555; }
   </style>
 </head>
 <body>
@@ -24,6 +27,7 @@
     <label for="wallet">Wallet addresses (up to 20, separated by commas, spaces or new lines)</label>
     <textarea id="wallet" name="wallet" rows="4" required autocomplete="off"></textarea>
     <button type="submit">Show</button>
+    <button type="button" id="refresh" disabled>Refresh</button>
   </form>
   <label><input type="checkbox" id="show-small" /> Show tokens worth under $1</label>
   <div id="out" aria-live="polite"></div>
@@ -39,6 +43,21 @@
     const SOL_MINT = "So11111111111111111111111111111111111111112"; // SOL is always shown
     const labels = {}; // label by Wallet, kept on the page and sent with each request
     let view = null; // { order, wallets: { [wallet]: result }, rejected, combined }
+    let lastInput = null; // what was last shown, reloaded by the refresh button and every 30 seconds
+    let loading = false;
+    const REFRESH_MS = 30_000;
+    const FRESH_MS = 60_000; // older data is yellow, as on the server
+
+    const ago = (ms) => {
+      const s = Math.max(0, Math.round(ms / 1000));
+      return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
+    };
+    /** The Venue Status as of now: green data turns yellow once it is a minute old. */
+    const statusNow = (v) => (v.status === "green" && Date.now() - v.fetchedAt >= FRESH_MS ? "yellow" : v.status);
+    const STATUS_TEXT = { green: "fresh", yellow: "stale or RPC behind", red: "failed to load" };
+    const venueBadge = (v) =>
+      `<span class="status ${statusNow(v)}" data-fetched="${v.fetchedAt}" data-status="${v.status}" role="img" aria-label="${STATUS_TEXT[statusNow(v)]}" title="${STATUS_TEXT[statusNow(v)]}"></span>`;
+    const updated = (v) => `<span class="ago" data-fetched="${v.fetchedAt}">updated ${ago(Date.now() - v.fetchedAt)}</span>`;
 
     /** Priced assets (small ones hidden unless asked), a hidden count, and unpriced assets listed apart. */
     function assetTables(assets) {
@@ -73,7 +92,7 @@
       return `<section class="wallet"><h2>${title(address)}: ${total(wallet.totalUsd)}</h2>${labelInput}
         ${wallet.note ? `<p class="note">${esc(wallet.note)}</p>` : ""}
         ${wallet.warning ? `<p class="warning">${esc(wallet.warning)}</p>` : ""}
-        ${wallet.venues.map((v) => `<h3>${esc(v.venue)}: ${v.status === "red" ? `<span class="error">unavailable</span>` : total(v.totalUsd)}</h3>
+        ${wallet.venues.map((v) => `<h3>${venueBadge(v)}${esc(v.venue)}: ${v.status === "red" ? `<span class="error">unavailable</span>` : total(v.totalUsd)} ${updated(v)}</h3>
           ${v.tradingAccounts.map((a) => `<h4>${esc(a.id)} <code class="addr">${esc(a.address)}</code></h4>${assetTables(a.assets)}`).join("")}`).join("")}
       </section>`;
     }
@@ -95,34 +114,71 @@
       render();
     });
 
-    document.getElementById("form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      view = null;
-      out.textContent = "Checking addresses…";
-      const res = await fetch("/api/view/stream", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ input: document.getElementById("wallet").value, labels }),
-      });
-      if (!res.ok) { out.innerHTML = `<p class="error">${esc((await res.json()).error)}</p>`; return; }
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += value;
-        const lines = buffer.split("\n");
-        buffer = lines.pop();
-        for (const line of lines.filter(Boolean)) {
-          const msg = JSON.parse(line);
-          if (msg.type === "start") view = { order: msg.wallets, wallets: {}, rejected: msg.rejected, combined: null };
-          else if (msg.type === "wallet") view.wallets[msg.wallet.wallet] = msg.wallet;
-          else if (msg.type === "done") view.combined = msg.combined;
-          else if (msg.type === "error") { out.innerHTML = `<p class="error">Loading failed: ${esc(msg.error)}</p>`; view = null; return; }
-          render();
+    /** Loads the Wallets in `input`. A refresh keeps the current view on screen until new data arrives. */
+    async function load(input, { refresh = false } = {}) {
+      if (loading) return;
+      loading = true;
+      refreshButton.disabled = true;
+      if (!refresh) { view = null; out.textContent = "Checking addresses…"; }
+      try {
+        const res = await fetch("/api/view/stream", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ input, labels }),
+        });
+        if (!res.ok) { out.innerHTML = `<p class="error">${esc((await res.json()).error)}</p>`; view = null; return; }
+        lastInput = input;
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        let next = null;
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split("\n");
+          buffer = lines.pop();
+          for (const line of lines.filter(Boolean)) {
+            const msg = JSON.parse(line);
+            if (msg.type === "start") {
+              next = { order: msg.wallets, wallets: {}, rejected: msg.rejected, combined: null };
+              // On a refresh, keep showing the old figures for each Wallet until its new ones arrive.
+              if (refresh && view) for (const w of msg.wallets) if (view.wallets[w]) next.wallets[w] = view.wallets[w];
+              view = next;
+            }
+            else if (msg.type === "wallet") view.wallets[msg.wallet.wallet] = msg.wallet;
+            else if (msg.type === "done") view.combined = msg.combined;
+            else if (msg.type === "error") { out.innerHTML = `<p class="error">Loading failed: ${esc(msg.error)}</p>`; view = null; return; }
+            render();
+          }
         }
+      } catch (err) {
+        // A failed refresh leaves the last data showing; its age and colour tell the visitor it is getting old.
+        if (!refresh || !view) out.innerHTML = `<p class="error">Loading failed: ${esc(err.message)}</p>`;
+      } finally {
+        loading = false;
+        refreshButton.disabled = lastInput === null;
       }
+    }
+
+    const refreshButton = document.getElementById("refresh");
+    document.getElementById("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      load(document.getElementById("wallet").value);
     });
+    refreshButton.addEventListener("click", () => lastInput !== null && load(lastInput, { refresh: true }));
+    // Skipped while hidden, or while a label is being typed (a re-render would lose it).
+    const typingLabel = () => document.activeElement?.classList.contains("label");
+    setInterval(() => lastInput !== null && !document.hidden && !typingLabel() && load(lastInput, { refresh: true }), REFRESH_MS);
+    // Keep "updated X ago" and the colours current without re-rendering (which would disturb a label being typed).
+    setInterval(() => {
+      for (const el of out.querySelectorAll(".ago")) el.textContent = `updated ${ago(Date.now() - Number(el.dataset.fetched))}`;
+      for (const el of out.querySelectorAll(".status")) {
+        const now = statusNow({ status: el.dataset.status, fetchedAt: Number(el.dataset.fetched) });
+        el.className = `status ${now}`;
+        el.title = STATUS_TEXT[now];
+        el.setAttribute("aria-label", STATUS_TEXT[now]);
+      }
+    }, 1000);
   </script>
 </body>
 </html>

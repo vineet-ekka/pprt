@@ -410,3 +410,78 @@ describe("POST /api/view when the token lookup fails", () => {
     expect(res.body.combined.totalUsd).toBeNull();
   });
 });
+
+describe("POST /api/view Venue Status", () => {
+  const perps = (opts: Partial<Parameters<typeof createFakeVenue>[0]> = {}) =>
+    createFakeVenue({
+      accounts: { [WALLET]: [{ address: fakeAddress(100), kind: "trading", id: "subaccount 0", assets: [] }] },
+      ...opts,
+    });
+  const venueOf = (body: any, name: string) => body.wallets[0].venues.find((v: any) => v.venue === name);
+
+  it("is green when just fetched and the RPC is near the chain tip", async () => {
+    const rpc = walletRpc({ slot: 1_000, tipSlot: 1_150, lamports: 1 });
+    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ rpc }), perps({ slot: 1_100 })] });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    expect(venueOf(res.body, "holdings")).toMatchObject({ status: "green", slot: 1_000, fetchedAt: 0 });
+    expect(venueOf(res.body, "fake-perps")).toMatchObject({ status: "green", slot: 1_100 });
+  });
+
+  it("is yellow when the RPC lags more than about 150 slots behind the chain tip", async () => {
+    const rpc = walletRpc({ slot: 1_000, tipSlot: 1_151, lamports: 1 });
+    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ rpc }), perps({ slot: 1_151 })] });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    expect(venueOf(res.body, "holdings").status).toBe("yellow");
+    expect(venueOf(res.body, "fake-perps").status).toBe("green");
+  });
+
+  it("is yellow when the chain tip can't be read", async () => {
+    const rpc = walletRpc({ lamports: 1, tipSlot: new Error("getSlot down") });
+    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0) });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    expect(venueOf(res.body, "holdings").status).toBe("yellow");
+  });
+
+  it("is yellow when the data is 60 seconds old or more by the time it is sent", async () => {
+    const clock = fakeClock(10_000);
+    const rpc = walletRpc({ lamports: 1 });
+    const slow = perps({ name: "slow", onRead: () => clock.advance(60_000) });
+    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock, venues: [slow] });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    expect(venueOf(res.body, "slow")).toMatchObject({ status: "yellow", fetchedAt: 10_000 });
+  });
+
+  it("is red for a failing Venue while the other Venues still show their data", async () => {
+    const rpc = walletRpc({ lamports: 2_000_000_000 });
+    server = await startTestServer({
+      rpc,
+      tokens: fakeTokens({ [SOL_MINT]: 100 }),
+      clock: fakeClock(5),
+      venues: [createHoldingsVenue({ rpc }), perps({ fail: new Error("venue down") })],
+    });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    expect(res.status).toBe(200);
+    expect(venueOf(res.body, "fake-perps")).toMatchObject({ status: "red", slot: null, fetchedAt: 5, tradingAccounts: [], error: "venue down" });
+    expect(venueOf(res.body, "holdings")).toMatchObject({ status: "green", totalUsd: 200 });
+    expect(res.body.wallets[0].totalUsd).toBe(200);
+  });
+
+  it("reports the same colours on the streaming endpoint", async () => {
+    const rpc = walletRpc({ slot: 1_000, tipSlot: 2_000, lamports: 1 });
+    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ rpc }), perps({ fail: new Error("x") })] });
+    const res = await fetch(server.url + "/api/view/stream", { method: "POST", body: JSON.stringify({ wallets: [WALLET] }) });
+    const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+    const wallet = lines.find((l) => l.type === "wallet").wallet;
+    expect(wallet.venues.map((v: any) => v.status)).toEqual(["yellow", "red"]);
+  });
+});
+
+describe("web page freshness", () => {
+  it("has a refresh button, shows when data was updated and refreshes every 30 seconds", async () => {
+    server = await startTestServer({ rpc: fakeRpc({}), tokens: fakeTokens({}), clock: fakeClock(0) });
+    const html = await (await fetch(server.url + "/")).text();
+    expect(html).toContain('id="refresh"');
+    expect(html).toContain("updated");
+    expect(html).toContain("30_000");
+  });
+});

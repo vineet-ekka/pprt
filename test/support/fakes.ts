@@ -36,8 +36,11 @@ export function walletRpc({
   lamports,
   tokens = [],
   history = true,
+  tipSlot = slot,
 }: {
   slot?: number;
+  /** The chain tip getSlot reports (defaults to `slot`: no lag), or an Error to make getSlot fail. */
+  tipSlot?: number | Error;
   lamports: number;
   tokens?: { mint: string; amount: string; decimals: number; program?: "token" | "token-2022" }[];
   /** Whether the Wallet has any past transactions. */
@@ -48,6 +51,10 @@ export function walletRpc({
     async call(method, params) {
       if (method === "getAccountInfo")
         return { context: { slot }, value: lamports ? { owner: SYSTEM_PROGRAM, lamports, data: ["", "base64"] } : null } as never;
+      if (method === "getSlot") {
+        if (tipSlot instanceof Error) throw tipSlot;
+        return tipSlot as never;
+      }
       if (method === "getSignaturesForAddress") return (history ? [{ signature: "fake-signature" }] : []) as never;
       if (method === "getBalance") return { context: { slot }, value: lamports } as never;
       if (method === "getTokenAccountsByOwner") {
@@ -73,9 +80,12 @@ export function accountRpc(account: { owner: string; parsed?: unknown }): Solana
   return fakeRpc({ getAccountInfo: { context: { slot: 1 }, value: { owner: account.owner, lamports: 2_039_280, data: account.parsed ? { parsed: account.parsed } : ["", "base64"] } } });
 }
 
-/** Routes each call to the fake RPC for the Wallet in its first parameter. */
+/** Routes each call to the fake RPC for the Wallet in its first parameter; getSlot goes to the first one. */
 export function byWalletRpc(rpcs: Record<string, SolanaRpc>): SolanaRpc {
-  return { call: (method, params) => rpcs[params[0] as string]!.call(method, params) };
+  return {
+    call: (method, params) =>
+      (method === "getSlot" ? Object.values(rpcs)[0]! : rpcs[params[0] as string]!).call(method, params),
+  };
 }
 
 /** Fake Jupiter token lookup: prices and names by mint; `calls` records the mints asked for in each request. */
@@ -95,8 +105,9 @@ export function fakeTokens(
   };
 }
 
-export function fakeClock(ms: number): Clock {
-  return { now: () => ms };
+/** A clock that only moves when told to. */
+export function fakeClock(ms: number): Clock & { advance(by: number): void } {
+  return { now: () => ms, advance: (by) => void (ms += by) };
 }
 
 export interface TestServer {
