@@ -41,10 +41,6 @@ export function encodeBase58(bytes: Uint8Array): string {
   return s;
 }
 
-export function isBase58Address(s: string): boolean {
-  return formatProblem(s) === null;
-}
-
 /** Why a string is not a Base58 address of 32 bytes, or null if it is one. */
 function formatProblem(s: string): string | null {
   if (s.length > 44) return "Too long to be a Solana address";
@@ -103,8 +99,10 @@ export async function checkAddress(rpc: SolanaRpc, address: string): Promise<Che
     if (history?.length === 0) return { wallet: address, warning: "This Wallet has no balance and no history. Check the address is right." };
     return { wallet: address };
   }
-  if (account.owner === SYSTEM_PROGRAM) return { wallet: address };
   const parsed = Array.isArray(account.data) ? undefined : account.data.parsed;
+  // A Wallet holds no data; a System-owned account with data (a nonce account) is not a Wallet.
+  if (account.owner === SYSTEM_PROGRAM && !parsed) return { wallet: address };
+  if (account.owner === SYSTEM_PROGRAM) return { address, reason: "This is a nonce account, not a Wallet." };
   const isTokenProgram = account.owner === TOKEN_PROGRAM || account.owner === TOKEN_2022_PROGRAM;
   if (isTokenProgram && parsed?.type === "account" && parsed.info?.owner)
     return { wallet: parsed.info.owner, note: `You entered token account ${address}; it was replaced by the Wallet that owns it.` };

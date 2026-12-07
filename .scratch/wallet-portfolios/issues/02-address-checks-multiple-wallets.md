@@ -4,13 +4,13 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Addresses separated by commas, spaces or new lines are all accepted
-- [ ] Duplicates are removed
-- [ ] An invalid address is shown with its reason, and the valid ones still load
-- [ ] A Wallet with no balance and no history is kept, with a warning
-- [ ] A token account address is replaced by its owning Wallet, with a note
-- [ ] Any other non-Wallet address is rejected with an explanation
-- [ ] More than 20 Wallets is refused with a clear message
-- [ ] Each case is covered by an API-level test
+- [x] Addresses separated by commas, spaces or new lines are all accepted
+- [x] Duplicates are removed
+- [x] An invalid address is shown with its reason, and the valid ones still load
+- [x] A Wallet with no balance and no history is kept, with a warning
+- [x] A token account address is replaced by its owning Wallet, with a note
+- [x] Any other non-Wallet address is rejected with an explanation
+- [x] More than 20 Wallets is refused with a clear message
+- [x] Each case is covered by an API-level test

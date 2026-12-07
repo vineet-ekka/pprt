@@ -73,6 +73,7 @@ export function createAppServer(deps: AppDeps) {
       const addresses = parseAddresses(raw);
       if (addresses.length === 0) return json(res, 400, { error: "Enter at least one Wallet address" });
       const format = checkFormat(addresses);
+      // Counted before token accounts are swapped for owners: a swap never adds a Wallet.
       if (format.valid.length > MAX_WALLETS)
         return json(res, 400, { error: `You entered ${format.valid.length} Wallets; at most ${MAX_WALLETS} can be viewed at once.` });
       const checked = await checkAddresses(deps.rpc, format.valid);

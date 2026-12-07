@@ -222,16 +222,18 @@ describe("POST /api/view address checks", () => {
       rpc: byWalletRpc({
         [USDC]: accountRpc({ owner: TOKEN_PROGRAM, parsed: { type: "mint", info: {} } }),
         [BONK]: accountRpc({ owner: "BPFLoaderUpgradeab1e11111111111111111111111" }),
+        [SPAM]: accountRpc({ owner: "11111111111111111111111111111111", parsed: { type: "initialized", info: {} } }),
         [WALLET]: walletRpc({ lamports: 1 }),
       }),
       tokens: fakeTokens({}),
       clock: fakeClock(0),
     });
-    const res = await server.post("/api/view", { input: `${USDC} ${BONK} ${WALLET}` });
+    const res = await server.post("/api/view", { input: `${USDC} ${BONK} ${SPAM} ${WALLET}` });
     expect(wallet(res.body)).toEqual([WALLET]);
     expect(res.body.rejected).toEqual([
       { address: USDC, reason: expect.stringMatching(/token mint.*not a Wallet/i) },
       { address: BONK, reason: expect.stringMatching(/owned by program BPFLoader.*not a Wallet/i) },
+      { address: SPAM, reason: expect.stringMatching(/nonce account, not a Wallet/i) },
     ]);
   });
 
