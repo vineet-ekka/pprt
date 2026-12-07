@@ -206,7 +206,13 @@ export function createAppServer(deps: AppDeps) {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
+    const path = (req.url ?? "/").split("?")[0];
+    // PROTOTYPE, remove with public/prototype-variants.js: the layout variants switcher (?variant=A|B|C).
+    if (req.method === "GET" && path === "/prototype-variants.js" && process.env.NODE_ENV !== "production") {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+      return res.end(await readFile(new URL("../public/prototype-variants.js", import.meta.url), "utf8"));
+    }
+    if (req.method === "GET" && (path === "/" || path === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       // The freshness rule lives in src/status.ts; the page is given it rather than keeping its own copy.
       return res.end((await readFile(PAGE, "utf8")).replace("__FRESH_MS__", String(FRESH_MS)));
