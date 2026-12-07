@@ -6,18 +6,20 @@
   <title>Solana Portfolio</title>
   <style>
     body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-    input { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
+    textarea, input { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
     button { margin-top: .5rem; padding: .5rem 1rem; font: inherit; }
     table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
     td, th { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid #ddd; }
     .error { color: #b00; }
+    .warning { color: #8a5a00; }
+    .note { color: #555; }
   </style>
 </head>
 <body>
   <h1>Solana Portfolio</h1>
   <form id="form">
-    <label for="wallet">Wallet address</label>
-    <input id="wallet" name="wallet" required autocomplete="off" />
+    <label for="wallet">Wallet addresses (up to 20, separated by commas, spaces or new lines)</label>
+    <textarea id="wallet" name="wallet" rows="4" required autocomplete="off"></textarea>
     <button type="submit">Show</button>
   </form>
   <label><input type="checkbox" id="show-small" /> Show tokens worth under $1</label>
@@ -35,7 +37,9 @@
 
     function render() {
       if (!last) return;
-      out.innerHTML = last.wallets.map((wallet) => {
+      const rejected = last.rejected.map((r) =>
+        `<p class="error">Not loaded: <code>${esc(r.address)}</code>: ${esc(r.reason)}</p>`).join("");
+      out.innerHTML = rejected + last.wallets.map((wallet) => {
         const failed = wallet.venues.filter((v) => v.status === "red");
         const assets = wallet.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets));
         const priced = assets.filter((a) => typeof a.usdValue === "number").sort((a, b) => b.usdValue - a.usdValue);
@@ -43,6 +47,8 @@
         const shown = showSmall.checked ? priced : priced.filter((a) => a.usdValue >= 1 || a.mint === SOL_MINT);
         const hidden = priced.length - shown.length;
         return `<h2>${esc(wallet.wallet)}</h2>
+          ${wallet.note ? `<p class="note">${esc(wallet.note)}</p>` : ""}
+          ${wallet.warning ? `<p class="warning">${esc(wallet.warning)}</p>` : ""}
           ${failed.map((v) => `<p class="error">${esc(v.venue)}: unavailable</p>`).join("")}
           <table><tr><th>Asset</th><th>Amount</th><th>Value</th></tr>${shown.map((a) => row(a, usd(a.usdValue))).join("")}</table>
           ${hidden ? `<p>${hidden} token(s) under $1 hidden.</p>` : ""}
@@ -59,7 +65,7 @@
       const res = await fetch("/api/view", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ wallets: [document.getElementById("wallet").value.trim()] }),
+        body: JSON.stringify({ input: document.getElementById("wallet").value }),
       });
       const body = await res.json();
       if (!res.ok) { last = null; out.innerHTML = `<p class="error">${esc(body.error)}</p>`; return; }

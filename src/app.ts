@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Clock, SolanaRpc, TokenInfoService } from "./ports.js";
 import type { Venue, VenueResult } from "./venue.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
-import { isBase58Address } from "./address.js";
+import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
 export interface AppDeps {
   rpc: SolanaRpc;
@@ -18,9 +18,9 @@ export function createAppServer(deps: AppDeps) {
   const venues = deps.venues ?? [createHoldingsVenue({ rpc: deps.rpc })];
 
   /** One refresh: read every Wallet at every Venue, then look up all token names and prices together so totals are consistent. */
-  async function viewWallets(wallets: string[]) {
+  async function viewWallets(checked: CheckedWallet[]) {
     const read = await Promise.all(
-      wallets.map(async (wallet) => ({ wallet, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) })),
+      checked.map(async ({ wallet, note, warning }) => ({ wallet, note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) })),
     );
     const assets = read.flatMap((w) => w.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets)));
     const tokenInfo = await deps.tokens.getTokenInfo([...new Set(assets.map((asset) => asset.mint))]);
@@ -66,12 +66,17 @@ export function createAppServer(deps: AppDeps) {
       } catch {
         return json(res, 400, { error: "Body must be JSON" });
       }
-      const wallets = (body as { wallets?: unknown })?.wallets;
-      if (!Array.isArray(wallets) || wallets.length === 0 || !wallets.every((w) => typeof w === "string"))
-        return json(res, 400, { error: "Expected { wallets: string[] }" });
-      const bad = wallets.filter((w) => !isBase58Address(w.trim()));
-      if (bad.length) return json(res, 400, { error: "Not a valid Solana address", invalid: bad });
-      return json(res, 200, { wallets: await viewWallets(wallets.map((w) => w.trim())) });
+      const { wallets, input } = (body ?? {}) as { wallets?: unknown; input?: unknown };
+      const raw = typeof input === "string" ? [input] : wallets;
+      if (!Array.isArray(raw) || !raw.every((w) => typeof w === "string"))
+        return json(res, 400, { error: "Expected { input: string } or { wallets: string[] }" });
+      const addresses = parseAddresses(raw);
+      if (addresses.length === 0) return json(res, 400, { error: "Enter at least one Wallet address" });
+      const format = checkFormat(addresses);
+      if (format.valid.length > MAX_WALLETS)
+        return json(res, 400, { error: `You entered ${format.valid.length} Wallets; at most ${MAX_WALLETS} can be viewed at once.` });
+      const checked = await checkAddresses(deps.rpc, format.valid);
+      return json(res, 200, { wallets: await viewWallets(checked.wallets), rejected: [...format.rejected, ...checked.rejected] });
     }
     json(res, 404, { error: "Not found" });
   }

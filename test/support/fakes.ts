@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createAppServer, type AppDeps } from "../../src/app.js";
 import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "../../src/ports.js";
 import { TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
+import { SYSTEM_PROGRAM } from "../../src/address.js";
 
 /** Fake RPC: each method returns a fixed result, or throws if given an Error. */
 export function fakeRpc(results: Record<string, unknown>): SolanaRpc {
@@ -34,14 +35,20 @@ export function walletRpc({
   slot = 1,
   lamports,
   tokens = [],
+  history = true,
 }: {
   slot?: number;
   lamports: number;
   tokens?: { mint: string; amount: string; decimals: number; program?: "token" | "token-2022" }[];
+  /** Whether the Wallet has any past transactions. */
+  history?: boolean;
 }): SolanaRpc {
   const programIds = { token: TOKEN_PROGRAM, "token-2022": TOKEN_2022_PROGRAM };
   return {
     async call(method, params) {
+      if (method === "getAccountInfo")
+        return { context: { slot }, value: lamports ? { owner: SYSTEM_PROGRAM, lamports, data: ["", "base64"] } : null } as never;
+      if (method === "getSignaturesForAddress") return (history ? [{ signature: "fake-signature" }] : []) as never;
       if (method === "getBalance") return { context: { slot }, value: lamports } as never;
       if (method === "getTokenAccountsByOwner") {
         const programId = (params[1] as { programId: string }).programId;
@@ -59,6 +66,11 @@ export function walletRpc({
       throw new Error(`walletRpc: unexpected ${method}`);
     },
   };
+}
+
+/** Fake RPC for an address that is not a Wallet: getAccountInfo returns this account (jsonParsed shape). */
+export function accountRpc(account: { owner: string; parsed?: unknown }): SolanaRpc {
+  return fakeRpc({ getAccountInfo: { context: { slot: 1 }, value: { owner: account.owner, lamports: 2_039_280, data: account.parsed ? { parsed: account.parsed } : ["", "base64"] } } });
 }
 
 /** Routes each call to the fake RPC for the Wallet in its first parameter. */
