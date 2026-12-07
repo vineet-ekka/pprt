@@ -47,8 +47,8 @@ export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
         }
 
         const assets: Asset[] = [
-          { symbol: "SOL", mint: SOL_MINT, amount: formatUnits(BigInt(balance.value), SOL_DECIMALS), decimals: SOL_DECIMALS },
-          ...[...amountByMint].map(([mint, { raw, decimals }]) => ({ symbol: null, mint, amount: formatUnits(raw, decimals), decimals })),
+          { symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: formatUnits(BigInt(balance.value), SOL_DECIMALS), decimals: SOL_DECIMALS },
+          ...[...amountByMint].map(([mint, { raw, decimals }]) => ({ symbol: null, name: null, mint, amount: formatUnits(raw, decimals), decimals })),
         ];
         status = "green";
         return {

@@ -20,19 +20,19 @@ describe("Holdings Venue (recorded mainnet)", () => {
     expect(accounts).toEqual([{ address: fixture.wallet, kind: "wallet" }]);
     expect(result.slot).toBe(478648672);
     expect(result.tradingAccounts[0]!.assets).toEqual([
-      { symbol: "SOL", mint: SOL_MINT, amount: "0.990721984", decimals: 9 },
+      { symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "0.990721984", decimals: 9 },
     ]);
   });
 
   it("reads classic and Token-2022 tokens, skipping empty token accounts", async () => {
     const { result } = await readFixture("tokens");
     const assets = result.tradingAccounts[0]!.assets;
-    expect(assets[0]).toEqual({ symbol: "SOL", mint: SOL_MINT, amount: "5.886621463", decimals: 9 });
+    expect(assets[0]).toEqual({ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "5.886621463", decimals: 9 });
     // Classic token program.
-    expect(assets).toContainEqual({ symbol: null, mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", amount: "1", decimals: 5 });
-    expect(assets).toContainEqual({ symbol: null, mint: "2jUSPvEuxSxJ6nGpUHyXVAcNxyhugPC1iBeNjhTXzAUy", amount: "0.02298112", decimals: 8 });
+    expect(assets).toContainEqual({ symbol: null, name: null, mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", amount: "1", decimals: 5 });
+    expect(assets).toContainEqual({ symbol: null, name: null, mint: "2jUSPvEuxSxJ6nGpUHyXVAcNxyhugPC1iBeNjhTXzAUy", amount: "0.02298112", decimals: 8 });
     // Token-2022.
-    expect(assets).toContainEqual({ symbol: null, mint: "9qq4VMFiMG8FGYjJVktzLvUWmRKNE3psq8kpo138pump", amount: "10000", decimals: 6 });
+    expect(assets).toContainEqual({ symbol: null, name: null, mint: "9qq4VMFiMG8FGYjJVktzLvUWmRKNE3psq8kpo138pump", amount: "10000", decimals: 6 });
     // 10 classic + 4 non-empty Token-2022 accounts, plus SOL.
     expect(assets).toHaveLength(15);
     expect(assets.some((a) => a.amount === "0")).toBe(false);

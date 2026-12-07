@@ -8,8 +8,9 @@ export interface TradingAccount {
 }
 
 export interface Asset {
-  /** Known for SOL; null for tokens until token names are looked up. */
+  /** Set by the Venue when it knows them (SOL); otherwise filled from the token lookup, or null. */
   symbol: string | null;
+  name: string | null;
   mint: string;
   /** Decimal string, exact (no float rounding). */
   amount: string;

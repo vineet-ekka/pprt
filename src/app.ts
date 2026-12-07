@@ -1,13 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import type { Clock, PriceService, SolanaRpc } from "./ports.js";
+import type { Clock, SolanaRpc, TokenInfoService } from "./ports.js";
 import type { Venue, VenueResult } from "./venue.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
 import { isBase58Address } from "./address.js";
 
 export interface AppDeps {
   rpc: SolanaRpc;
-  prices: PriceService;
+  tokens: TokenInfoService;
   clock: Clock;
   venues?: Venue[];
 }
@@ -17,16 +17,20 @@ const PAGE = new URL("../public/index.html", import.meta.url);
 export function createAppServer(deps: AppDeps) {
   const venues = deps.venues ?? [createHoldingsVenue({ rpc: deps.rpc })];
 
-  /** One refresh: read every Wallet at every Venue, then take all prices together so totals are consistent. */
+  /** One refresh: read every Wallet at every Venue, then look up all token names and prices together so totals are consistent. */
   async function viewWallets(wallets: string[]) {
     const read = await Promise.all(
       wallets.map(async (wallet) => ({ wallet, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) })),
     );
     const assets = read.flatMap((w) => w.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets)));
-    const prices = await deps.prices.getUsdPrices([...new Set(assets.map((asset) => asset.mint))]);
+    const info = await deps.tokens.getTokenInfo([...new Set(assets.map((asset) => asset.mint))]);
     for (const asset of assets) {
-      const price = prices[asset.mint];
-      asset.usdValue = price === undefined ? "unpriced" : Number(asset.amount) * price;
+      const token = info[asset.mint] ?? {};
+      asset.usdValue = token.usdPrice === undefined ? "unpriced" : Number(asset.amount) * token.usdPrice;
+      if (asset.symbol === null) {
+        asset.symbol = token.symbol ?? null;
+        asset.name = token.name ?? null;
+      }
     }
     return read.map((w) => ({ ...w, totalUsd: totalOf(w.venues) }));
   }

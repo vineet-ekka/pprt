@@ -5,9 +5,16 @@ export interface SolanaRpc {
   call<T = unknown>(method: string, params: unknown[]): Promise<T>;
 }
 
-/** USD prices by mint. Mints with no price are simply missing from the result. */
-export interface PriceService {
-  getUsdPrices(mints: string[]): Promise<Record<string, number>>;
+/** What is known about a token: any field may be missing. */
+export interface TokenInfo {
+  symbol?: string;
+  name?: string;
+  usdPrice?: number;
+}
+
+/** Token names and USD prices by mint, taken together. Unknown mints are missing from the result. */
+export interface TokenInfoService {
+  getTokenInfo(mints: string[]): Promise<Record<string, TokenInfo>>;
 }
 
 export interface Clock {

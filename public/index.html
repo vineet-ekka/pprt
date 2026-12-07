@@ -29,7 +29,7 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const name = (asset) => asset.symbol ?? asset.mint.slice(0, 4) + "…" + asset.mint.slice(-4);
     const row = (asset, value) =>
-      `<tr><td title="${esc(asset.mint)}">${esc(name(asset))}</td><td>${esc(asset.amount)}</td><td>${value}</td></tr>`;
+      `<tr><td title="${esc((asset.name ? asset.name + " · " : "") + asset.mint)}">${esc(name(asset))}</td><td>${esc(asset.amount)}</td><td>${value}</td></tr>`;
     const SOL_MINT = "So11111111111111111111111111111111111111112"; // SOL is always shown
     let last = null;
 

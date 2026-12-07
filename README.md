@@ -4,14 +4,14 @@ Paste one or more Solana Wallet addresses and see what they hold across supporte
 
 ## Setup
 
-Requires Node 22 or later.
+Requires Node 22 or later. Settings can go in a `.env` file (copy `.env.example`).
 
 ```bash
 npm install
 RPC_URL=https://api.mainnet-beta.solana.com npm run dev
 ```
 
-Then open http://localhost:3000. `RPC_URL` picks the Solana RPC (defaults to the public mainnet one); `PORT` picks the port.
+Then open http://localhost:3000. `RPC_URL` picks the Solana RPC (defaults to the public mainnet one); `PORT` picks the port. Token names and prices come from Jupiter, which works without a key at a low rate limit; set `JUPITER_API_KEY` (free at https://developers.jup.ag/portal) to raise it.
 
 **Cloud sandbox:** outbound traffic goes through a proxy, and Node's `fetch` ignores it unless you set `NODE_USE_ENV_PROXY=1`:
 

@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { createAppServer, type AppDeps } from "../../src/app.js";
-import type { Clock, PriceService, SolanaRpc } from "../../src/ports.js";
+import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "../../src/ports.js";
 import { TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
 
 /** Fake RPC: each method returns a fixed result, or throws if given an Error. */
@@ -66,14 +66,19 @@ export function byWalletRpc(rpcs: Record<string, SolanaRpc>): SolanaRpc {
   return { call: (method, params) => rpcs[params[0] as string]!.call(method, params) };
 }
 
-/** Fake prices; `calls` records the mints asked for in each request. */
-export function fakePrices(prices: Record<string, number>): PriceService & { calls: string[][] } {
+/** Fake Jupiter token lookup: prices and names by mint; `calls` records the mints asked for in each request. */
+export function fakeTokens(
+  prices: Record<string, number>,
+  names: Record<string, { symbol: string; name: string }> = {},
+): TokenInfoService & { calls: string[][] } {
   const calls: string[][] = [];
   return {
     calls,
-    async getUsdPrices(mints) {
+    async getTokenInfo(mints) {
       calls.push(mints);
-      return Object.fromEntries(mints.filter((m) => m in prices).map((m) => [m, prices[m]!]));
+      const out: Record<string, TokenInfo> = {};
+      for (const m of mints) if (m in prices || m in names) out[m] = { ...names[m], usdPrice: prices[m] };
+      return out;
     },
   };
 }
