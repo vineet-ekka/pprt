@@ -30,6 +30,7 @@
     const name = (asset) => asset.symbol ?? asset.mint.slice(0, 4) + "…" + asset.mint.slice(-4);
     const row = (asset, value) =>
       `<tr><td title="${esc(asset.mint)}">${esc(name(asset))}</td><td>${esc(asset.amount)}</td><td>${value}</td></tr>`;
+    const SOL_MINT = "So11111111111111111111111111111111111111112"; // SOL is always shown
     let last = null;
 
     function render() {
@@ -39,7 +40,7 @@
         const assets = wallet.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets));
         const priced = assets.filter((a) => typeof a.usdValue === "number").sort((a, b) => b.usdValue - a.usdValue);
         const unpriced = assets.filter((a) => a.usdValue === "unpriced");
-        const shown = showSmall.checked ? priced : priced.filter((a) => a.usdValue >= 1 || a.symbol === "SOL");
+        const shown = showSmall.checked ? priced : priced.filter((a) => a.usdValue >= 1 || a.mint === SOL_MINT);
         const hidden = priced.length - shown.length;
         return `<h2>${esc(wallet.wallet)}</h2>
           ${failed.map((v) => `<p class="error">${esc(v.venue)}: unavailable</p>`).join("")}

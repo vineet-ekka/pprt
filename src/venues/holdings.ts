@@ -37,23 +37,23 @@ export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
         ]);
 
         // A Wallet can hold one mint in several token accounts; add them up per mint.
-        const byMint = new Map<string, { raw: bigint; decimals: number }>();
-        for (const { account } of [...classic.value, ...token2022.value]) {
-          const { mint, tokenAmount } = account.data.parsed.info;
+        const amountByMint = new Map<string, { raw: bigint; decimals: number }>();
+        for (const tokenAccount of [...classic.value, ...token2022.value]) {
+          const { mint, tokenAmount } = tokenAccount.account.data.parsed.info;
           const raw = BigInt(tokenAmount.amount);
           if (raw === 0n) continue;
-          const held = byMint.get(mint);
-          byMint.set(mint, { raw: (held?.raw ?? 0n) + raw, decimals: tokenAmount.decimals });
+          const sofar = amountByMint.get(mint);
+          amountByMint.set(mint, { raw: (sofar?.raw ?? 0n) + raw, decimals: tokenAmount.decimals });
         }
 
         const assets: Asset[] = [
           { symbol: "SOL", mint: SOL_MINT, amount: formatUnits(BigInt(balance.value), SOL_DECIMALS), decimals: SOL_DECIMALS },
-          ...[...byMint].map(([mint, { raw, decimals }]) => ({ symbol: null, mint, amount: formatUnits(raw, decimals), decimals })),
+          ...[...amountByMint].map(([mint, { raw, decimals }]) => ({ symbol: null, mint, amount: formatUnits(raw, decimals), decimals })),
         ];
         status = "green";
         return {
           slot: Math.min(balance.context.slot, classic.context.slot, token2022.context.slot),
-          tradingAccounts: tradingAccounts.map((a) => ({ ...a, assets })),
+          tradingAccounts: tradingAccounts.map((a) => ({ ...a, assets: assets.map((asset) => ({ ...asset })) })),
         };
       } catch (err) {
         status = "red";

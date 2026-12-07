@@ -61,6 +61,11 @@ export function walletRpc({
   };
 }
 
+/** Routes each call to the fake RPC for the Wallet in its first parameter. */
+export function byWalletRpc(rpcs: Record<string, SolanaRpc>): SolanaRpc {
+  return { call: (method, params) => rpcs[params[0] as string]!.call(method, params) };
+}
+
 /** Fake prices; `calls` records the mints asked for in each request. */
 export function fakePrices(prices: Record<string, number>): PriceService & { calls: string[][] } {
   const calls: string[][] = [];

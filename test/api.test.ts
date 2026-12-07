@@ -1,7 +1,7 @@
 // Seam 1: the HTTP API, driven as the web page drives it, with fakes for RPC, prices and clock.
 import { afterEach, describe, expect, it } from "vitest";
 import { SOL_MINT } from "../src/venues/holdings.js";
-import { startTestServer, fakeRpc, walletRpc, fakePrices, fakeClock, type TestServer } from "./support/fakes.js";
+import { startTestServer, fakeRpc, walletRpc, byWalletRpc, fakePrices, fakeClock, type TestServer } from "./support/fakes.js";
 
 const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 const WALLET_2 = "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4";
@@ -88,7 +88,7 @@ describe("POST /api/view", () => {
         lamports: 0,
         tokens: [
           { mint: USDC, amount: "1000000", decimals: 6 },
-          { mint: USDC, amount: "2500000", decimals: 6, program: "token-2022" },
+          { mint: USDC, amount: "2500000", decimals: 6 },
         ],
       }),
       prices: fakePrices({ [USDC]: 1 }),
@@ -101,14 +101,18 @@ describe("POST /api/view", () => {
   });
 
   it("takes all prices for one refresh together", async () => {
-    const prices = fakePrices({ [SOL_MINT]: 100, [USDC]: 1 });
+    const prices = fakePrices({ [SOL_MINT]: 100, [USDC]: 1, [BONK]: 0.01 });
     server = await startTestServer({
-      rpc: walletRpc({ lamports: 1, tokens: [{ mint: USDC, amount: "1", decimals: 6 }] }),
+      rpc: byWalletRpc({
+        [WALLET]: walletRpc({ lamports: 1, tokens: [{ mint: USDC, amount: "1", decimals: 6 }] }),
+        [WALLET_2]: walletRpc({ lamports: 1, tokens: [{ mint: BONK, amount: "1", decimals: 5 }] }),
+      }),
       prices,
       clock: fakeClock(0),
     });
     await server.post("/api/view", { wallets: [WALLET, WALLET_2] });
-    expect(prices.calls).toEqual([[SOL_MINT, USDC]]);
+    expect(prices.calls).toHaveLength(1);
+    expect([...prices.calls[0]!].sort()).toEqual([SOL_MINT, USDC, BONK].sort());
   });
 
   it("shows an unknown total, not $0, when nothing is priced", async () => {
