@@ -30,6 +30,11 @@ export const REFRESH_EVERY_MS = 5 * 60_000;
 /** ...until nobody has opened them for this long. */
 export const PAUSE_AFTER_MS = 30 * 24 * 60 * 60_000;
 
+/** Snapshots older than this are reduced to one an hour... */
+export const HOURLY_AFTER_MS = 7 * 24 * 60 * 60_000;
+/** ...and deleted once older than this (except each Portfolio's latest). */
+export const HISTORY_KEPT_MS = 365 * 24 * 60 * 60_000;
+
 const PAGE = new URL("../public/index.html", import.meta.url);
 
 export function createAppServer(deps: AppDeps) {
@@ -104,6 +109,8 @@ export function createAppServer(deps: AppDeps) {
       const due = deps.portfolios.dueForRefresh({ takenBefore: now - REFRESH_EVERY_MS, openedAfter: now - PAUSE_AFTER_MS });
       // One at a time keeps the load on the RPC and Jupiter steady.
       for (const { id, portfolio } of due) await takeSnapshot(id, portfolio).catch((err) => console.error(`Refresh of ${id} failed:`, err));
+      const after = deps.clock.now();
+      deps.portfolios.prune({ reduceBefore: after - HOURLY_AFTER_MS, deleteBefore: after - HISTORY_KEPT_MS });
     })().finally(() => (running = undefined));
     return running;
   }
@@ -261,6 +268,10 @@ export function createAppServer(deps: AppDeps) {
       deps.portfolios.markOpened(id, deps.clock.now());
       return json(res, 200, { portfolio, snapshot: snapshotView(deps.portfolios.latestSnapshot(id)) });
     }
+    if (req.method === "GET" && req.url === "/api/portfolio/history") {
+      const points = deps.portfolios.history(id).map((s) => ({ takenAt: s.takenAt, ...(s.totals as object) }));
+      return json(res, 200, { points });
+    }
     if (req.method === "PATCH" && req.url === "/api/portfolio") return updatePortfolio(req, res, id, portfolio);
     if (req.method === "POST" && req.url === "/api/portfolio/link") {
       const token = deps.portfolios.newLink(id);
@@ -308,7 +319,8 @@ export function createAppServer(deps: AppDeps) {
       return res.end();
     }
     if (req.method === "POST" && req.url === "/api/portfolios") return createPortfolio(req, res);
-    if (req.url === "/api/portfolio" || req.url === "/api/portfolio/link") return handlePortfolio(req, res);
+    if (req.url === "/api/portfolio" || req.url === "/api/portfolio/link" || req.url === "/api/portfolio/history")
+      return handlePortfolio(req, res);
     json(res, 404, { error: "Not found" });
   }
 

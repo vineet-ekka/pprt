@@ -28,6 +28,13 @@ export interface PortfolioStore {
   /** Stores a refresh's Snapshot. Only the latest Snapshot keeps full detail; older ones keep totals only. */
   saveSnapshot(id: string, snapshot: Snapshot): void;
   latestSnapshot(id: string): Snapshot | undefined;
+  /** Every Snapshot's totals, oldest first, for the value history chart. */
+  history(id: string): { takenAt: number; totals: unknown }[];
+  /**
+   * Thins out history for every Portfolio: Snapshots taken before `reduceBefore` are cut to the last one in each
+   * clock hour, and those taken before `deleteBefore` are deleted. A Portfolio's latest Snapshot is always kept.
+   */
+  prune(opts: { reduceBefore: number; deleteBefore: number }): void;
   /**
    * Portfolios to refresh now: opened after `openedAfter`, and with no Snapshot, a Snapshot taken at or before
    * `takenBefore`, or a change since their latest Snapshot.
@@ -44,6 +51,7 @@ export interface Snapshot {
   detail: unknown;
 }
 
+const HOUR_MS = 3_600_000;
 const hash = (secret: string) => createHash("sha256").update(secret).digest();
 const newSecret = () => randomBytes(32).toString("base64url");
 const tokenFor = (id: string, secret: string) => `${id}.${secret}`;
@@ -159,6 +167,26 @@ export function openPortfolioStore(path: string): PortfolioStore {
         | { taken_at: number; totals: string; detail: string | null }
         | undefined;
       return row && { takenAt: row.taken_at, totals: JSON.parse(row.totals), detail: row.detail === null ? null : JSON.parse(row.detail) };
+    },
+    history(id) {
+      const rows = db.prepare("SELECT taken_at, totals FROM snapshots WHERE portfolio_id = ? ORDER BY taken_at").all(id) as {
+        taken_at: number;
+        totals: string;
+      }[];
+      return rows.map((r) => ({ takenAt: r.taken_at, totals: JSON.parse(r.totals) }));
+    },
+    prune({ reduceBefore, deleteBefore }) {
+      const notLatest = "taken_at < (SELECT MAX(taken_at) FROM snapshots l WHERE l.portfolio_id = s.portfolio_id)";
+      transaction(() => {
+        db.prepare(`DELETE FROM snapshots AS s WHERE taken_at < ? AND ${notLatest}`).run(deleteBefore);
+        // Within each hour before the cutoff, keep only the last Snapshot.
+        db.prepare(`
+          DELETE FROM snapshots AS s WHERE taken_at < ? AND taken_at < (
+            SELECT MAX(h.taken_at) FROM snapshots h
+            WHERE h.portfolio_id = s.portfolio_id AND h.taken_at < ? AND h.taken_at / ${HOUR_MS} = s.taken_at / ${HOUR_MS}
+          )
+        `).run(reduceBefore, reduceBefore);
+      });
     },
     dueForRefresh({ takenBefore, openedAfter }) {
       const rows = db.prepare(`

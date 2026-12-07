@@ -4,10 +4,10 @@
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The Portfolio page charts total value over time
-- [ ] The chart can be broken down per Wallet and per Venue
-- [ ] Snapshots older than 7 days are reduced to hourly
-- [ ] Snapshots older than 1 year are deleted
-- [ ] API-level tests check reduction and expiry by moving the fake clock
+- [x] The Portfolio page charts total value over time
+- [x] The chart can be broken down per Wallet and per Venue
+- [x] Snapshots older than 7 days are reduced to hourly
+- [x] Snapshots older than 1 year are deleted
+- [x] API-level tests check reduction and expiry by moving the fake clock
