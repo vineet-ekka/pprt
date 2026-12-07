@@ -1,10 +1,10 @@
-// Seam 1: the HTTP API, driven as the web page drives it, with fakes for the RPC, the Jupiter token lookup and the clock.
+// Seam 1: the HTTP API, driven as the web page drives it, with fakes for the Chain, the Jupiter token lookup and the clock.
 import { afterEach, describe, expect, it } from "vitest";
-import { SOL_MINT, TOKEN_PROGRAM, createHoldingsVenue } from "../src/venues/holdings.js";
+import { SOL_MINT, createHoldingsVenue } from "../src/venues/holdings.js";
 import { createFakeVenue } from "../src/venues/fake.js";
 import { encodeBase58 } from "../src/address.js";
 import { FRESH_MS } from "../src/status.js";
-import { startTestServer, fakeRpc, walletRpc, byWalletRpc, accountRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
+import { startTestServer, fakeChain, fakeRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
 
 const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 const WALLET_2 = "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4";
@@ -22,7 +22,7 @@ const assetsOf = (body: any, i = 0) => body.wallets[i].venues[0].tradingAccounts
 describe("POST /api/view", () => {
   it("returns a Wallet's SOL amount and USD value", async () => {
     server = await startTestServer({
-      rpc: walletRpc({ slot: 100, lamports: 2_500_000_000 }),
+      chain: fakeChain({ slot: 100, wallets: { [WALLET]: { lamports: 2_500_000_000 } } }),
       tokens: fakeTokens({ [SOL_MINT]: 150 }),
       clock: fakeClock(1_700_000_000_000),
     });
@@ -64,7 +64,7 @@ describe("POST /api/view", () => {
 
   it("values tokens and adds them to the total", async () => {
     server = await startTestServer({
-      rpc: walletRpc({ lamports: 1_000_000_000, tokens: [{ mint: USDC, amount: "12500000", decimals: 6 }] }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1_000_000_000, tokens: [{ mint: USDC, amount: "12500000", decimals: 6 }] } } }),
       tokens: fakeTokens({ [SOL_MINT]: 100, [USDC]: 1 }),
       clock: fakeClock(0),
     });
@@ -75,7 +75,7 @@ describe("POST /api/view", () => {
 
   it("shows native stake per stake account and adds it to the total", async () => {
     server = await startTestServer({
-      rpc: walletRpc({ lamports: 1_000_000_000, stakes: [{ address: "StakeA", lamports: 2_500_000_000 }, { address: "StakeB", lamports: 500_000_000 }] }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1_000_000_000, stakes: [{ address: "StakeA", lamports: 2_500_000_000 }, { address: "StakeB", lamports: 500_000_000 }] } } }),
       tokens: fakeTokens({ [SOL_MINT]: 100 }),
       clock: fakeClock(0),
     });
@@ -88,13 +88,10 @@ describe("POST /api/view", () => {
 
   it("names tokens Jupiter knows and leaves unknown ones unnamed", async () => {
     server = await startTestServer({
-      rpc: walletRpc({
-        lamports: 1,
-        tokens: [
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1, tokens: [
           { mint: USDC, amount: "1000000", decimals: 6 },
           { mint: SPAM, amount: "1000000", decimals: 6 },
-        ],
-      }),
+        ] } } }),
       tokens: fakeTokens({ [USDC]: 1 }, { [USDC]: { symbol: "USDC", name: "USD Coin" }, [SOL_MINT]: { symbol: "WSOL", name: "Wrapped SOL" } }),
       clock: fakeClock(0),
     });
@@ -108,7 +105,7 @@ describe("POST /api/view", () => {
 
   it("lists unpriced tokens but leaves them out of the total", async () => {
     server = await startTestServer({
-      rpc: walletRpc({ lamports: 1_000_000_000, tokens: [{ mint: SPAM, amount: "10000000000", decimals: 6 }] }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1_000_000_000, tokens: [{ mint: SPAM, amount: "10000000000", decimals: 6 }] } } }),
       tokens: fakeTokens({ [SOL_MINT]: 100 }),
       clock: fakeClock(0),
     });
@@ -119,7 +116,7 @@ describe("POST /api/view", () => {
 
   it("returns small tokens (hiding them is a display setting) and counts them in the total", async () => {
     server = await startTestServer({
-      rpc: walletRpc({ lamports: 0, tokens: [{ mint: BONK, amount: "100000", decimals: 5 }] }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 0, tokens: [{ mint: BONK, amount: "100000", decimals: 5 }] } } }),
       tokens: fakeTokens({ [SOL_MINT]: 100, [BONK]: 0.25 }),
       clock: fakeClock(0),
     });
@@ -130,13 +127,10 @@ describe("POST /api/view", () => {
 
   it("adds up a token held in several token accounts", async () => {
     server = await startTestServer({
-      rpc: walletRpc({
-        lamports: 0,
-        tokens: [
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 0, tokens: [
           { mint: USDC, amount: "1000000", decimals: 6 },
           { mint: USDC, amount: "2500000", decimals: 6 },
-        ],
-      }),
+        ] } } }),
       tokens: fakeTokens({ [USDC]: 1 }),
       clock: fakeClock(0),
     });
@@ -149,10 +143,7 @@ describe("POST /api/view", () => {
   it("takes all prices for one refresh together", async () => {
     const tokens = fakeTokens({ [SOL_MINT]: 100, [USDC]: 1, [BONK]: 0.01 });
     server = await startTestServer({
-      rpc: byWalletRpc({
-        [WALLET]: walletRpc({ lamports: 1, tokens: [{ mint: USDC, amount: "1", decimals: 6 }] }),
-        [WALLET_2]: walletRpc({ lamports: 1, tokens: [{ mint: BONK, amount: "1", decimals: 5 }] }),
-      }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1, tokens: [{ mint: USDC, amount: "1", decimals: 6 }] }, [WALLET_2]: { lamports: 1, tokens: [{ mint: BONK, amount: "1", decimals: 5 }] } } }),
       tokens,
       clock: fakeClock(0),
     });
@@ -162,7 +153,7 @@ describe("POST /api/view", () => {
   });
 
   it("shows an unknown total, not $0, when nothing is priced", async () => {
-    server = await startTestServer({ rpc: walletRpc({ lamports: 1_000_000_000 }), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: fakeChain({ wallets: { [WALLET]: { lamports: 1_000_000_000 } } }), tokens: fakeTokens({}), clock: fakeClock(0) });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     expect(assetsOf(res.body)[0].usdValue).toBe("unpriced");
     expect(res.body.wallets[0].totalUsd).toBeNull();
@@ -170,7 +161,7 @@ describe("POST /api/view", () => {
 
   it("reports the Venue as red when the RPC fails", async () => {
     server = await startTestServer({
-      rpc: fakeRpc({ getBalance: new Error("boom"), getTokenAccountsByOwner: new Error("boom") }),
+      chain: Object.assign(fakeChain({ wallets: { [WALLET]: { lamports: 1 } } }), { fail: new Error("boom") }),
       tokens: fakeTokens({}),
       clock: fakeClock(0),
     });
@@ -184,10 +175,10 @@ describe("POST /api/view", () => {
 describe("POST /api/view address checks", () => {
   const wallet = (body: any) => body.wallets.map((w: any) => w.wallet);
   const twoWallets = () =>
-    byWalletRpc({ [WALLET]: walletRpc({ lamports: 1 }), [WALLET_2]: walletRpc({ lamports: 1 }) });
+    fakeChain({ wallets: { [WALLET]: { lamports: 1 }, [WALLET_2]: { lamports: 1 } } });
 
   it("accepts addresses separated by commas, spaces or new lines", async () => {
-    server = await startTestServer({ rpc: twoWallets(), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: twoWallets(), tokens: fakeTokens({}), clock: fakeClock(0) });
     const res = await server.post("/api/view", { input: ` ${WALLET},\n\t${WALLET_2}  ` });
     expect(res.status).toBe(200);
     expect(wallet(res.body)).toEqual([WALLET, WALLET_2]);
@@ -195,13 +186,13 @@ describe("POST /api/view address checks", () => {
   });
 
   it("removes duplicates", async () => {
-    server = await startTestServer({ rpc: twoWallets(), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: twoWallets(), tokens: fakeTokens({}), clock: fakeClock(0) });
     const res = await server.post("/api/view", { wallets: [WALLET, WALLET_2, WALLET, `${WALLET} ${WALLET_2}`] });
     expect(wallet(res.body)).toEqual([WALLET, WALLET_2]);
   });
 
   it("shows an invalid address with its reason and still loads the valid ones", async () => {
-    server = await startTestServer({ rpc: twoWallets(), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: twoWallets(), tokens: fakeTokens({}), clock: fakeClock(0) });
     const res = await server.post("/api/view", { input: `${WALLET} not-a-wallet 0OIl ${WALLET.slice(0, 20)}` });
     expect(res.status).toBe(200);
     expect(wallet(res.body)).toEqual([WALLET]);
@@ -214,7 +205,7 @@ describe("POST /api/view address checks", () => {
 
   it("keeps a Wallet with no balance and no history, with a warning", async () => {
     server = await startTestServer({
-      rpc: byWalletRpc({ [WALLET]: walletRpc({ lamports: 0, history: false }), [WALLET_2]: walletRpc({ lamports: 0 }) }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 0, history: false }, [WALLET_2]: { lamports: 0 } } }),
       tokens: fakeTokens({}),
       clock: fakeClock(0),
     });
@@ -227,10 +218,7 @@ describe("POST /api/view address checks", () => {
   it("replaces a token account address with its owning Wallet, with a note", async () => {
     const TOKEN_ACCOUNT = "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1";
     server = await startTestServer({
-      rpc: byWalletRpc({
-        [TOKEN_ACCOUNT]: accountRpc({ owner: TOKEN_PROGRAM, parsed: { type: "account", info: { owner: WALLET, mint: USDC } } }),
-        [WALLET]: walletRpc({ lamports: 1 }),
-      }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1 } }, accounts: { [TOKEN_ACCOUNT]: { kind: "token-account", wallet: WALLET } } }),
       tokens: fakeTokens({}),
       clock: fakeClock(0),
     });
@@ -241,12 +229,7 @@ describe("POST /api/view address checks", () => {
 
   it("rejects any other non-Wallet address with an explanation", async () => {
     server = await startTestServer({
-      rpc: byWalletRpc({
-        [USDC]: accountRpc({ owner: TOKEN_PROGRAM, parsed: { type: "mint", info: {} } }),
-        [BONK]: accountRpc({ owner: "BPFLoaderUpgradeab1e11111111111111111111111" }),
-        [SPAM]: accountRpc({ owner: "11111111111111111111111111111111", parsed: { type: "initialized", info: {} } }),
-        [WALLET]: walletRpc({ lamports: 1 }),
-      }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1 } }, accounts: { [USDC]: { kind: "mint" }, [BONK]: { kind: "program-owned", owner: "BPFLoaderUpgradeab1e11111111111111111111111" }, [SPAM]: { kind: "nonce" } } }),
       tokens: fakeTokens({}),
       clock: fakeClock(0),
     });
@@ -260,7 +243,7 @@ describe("POST /api/view address checks", () => {
   });
 
   it("refuses more than 20 Wallets with a clear message", async () => {
-    server = await startTestServer({ rpc: walletRpc({ lamports: 1 }), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: fakeChain({ wallets: { [WALLET]: { lamports: 1 } } }), tokens: fakeTokens({}), clock: fakeClock(0) });
     const many = Array.from({ length: 21 }, (_, i) => fakeAddress(i));
     const res = await server.post("/api/view", { wallets: many });
     expect(res.status).toBe(400);
@@ -271,12 +254,12 @@ describe("POST /api/view address checks", () => {
   });
 
   it("refuses a request with no addresses", async () => {
-    server = await startTestServer({ rpc: fakeRpc({}), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: fakeChain({}), tokens: fakeTokens({}), clock: fakeClock(0) });
     expect((await server.post("/api/view", { input: " ,\n " })).status).toBe(400);
   });
 
   it("serves the web page with a toggle for small tokens", async () => {
-    server = await startTestServer({ rpc: fakeRpc({}), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: fakeChain({}), tokens: fakeTokens({}), clock: fakeClock(0) });
     const html = await (await fetch(server.url + "/")).text();
     expect(html).toContain("<form");
     expect(html).toContain('id="show-small"');
@@ -298,16 +281,13 @@ describe("POST /api/view views, labels and Trading Accounts", () => {
       },
     });
   const deps = () => ({
-    rpc: byWalletRpc({
-      [WALLET]: walletRpc({ lamports: 2_000_000_000, tokens: [{ mint: USDC, amount: "10000000", decimals: 6 }] }),
-      [WALLET_2]: walletRpc({ lamports: 1_000_000_000 }),
-    }),
+    chain: fakeChain({ wallets: { [WALLET]: { lamports: 2_000_000_000, tokens: [{ mint: USDC, amount: "10000000", decimals: 6 }] }, [WALLET_2]: { lamports: 1_000_000_000 } } }),
     tokens: fakeTokens({ [SOL_MINT]: 100, [USDC]: 1 }),
     clock: fakeClock(0),
   });
 
   it("shows each Wallet broken down by Venue, with Trading Account identifiers", async () => {
-    server = await startTestServer({ ...deps(), venues: [createHoldingsVenue({ rpc: deps().rpc }), perps()] });
+    server = await startTestServer({ ...deps(), venues: [createHoldingsVenue({ chain: deps().chain }), perps()] });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     const [holdings, fake] = res.body.wallets[0].venues;
     expect(holdings).toMatchObject({ venue: "holdings", totalUsd: 210 });
@@ -320,7 +300,7 @@ describe("POST /api/view views, labels and Trading Accounts", () => {
   });
 
   it("combines two Wallets across Holdings and the fake Venue, per Venue and per asset", async () => {
-    server = await startTestServer({ ...deps(), venues: [createHoldingsVenue({ rpc: deps().rpc }), perps()] });
+    server = await startTestServer({ ...deps(), venues: [createHoldingsVenue({ chain: deps().chain }), perps()] });
     const res = await server.post("/api/view", { wallets: [WALLET, WALLET_2] });
     expect(res.body.combined).toEqual({
       totalUsd: 485,
@@ -337,10 +317,7 @@ describe("POST /api/view views, labels and Trading Accounts", () => {
 
   it("keeps unpriced assets out of combined totals and shows them separately", async () => {
     server = await startTestServer({
-      rpc: byWalletRpc({
-        [WALLET]: walletRpc({ lamports: 0, tokens: [{ mint: SPAM, amount: "1000000", decimals: 6 }] }),
-        [WALLET_2]: walletRpc({ lamports: 0, tokens: [{ mint: SPAM, amount: "2000000", decimals: 6 }] }),
-      }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 0, tokens: [{ mint: SPAM, amount: "1000000", decimals: 6 }] }, [WALLET_2]: { lamports: 0, tokens: [{ mint: SPAM, amount: "2000000", decimals: 6 }] } } }),
       tokens: fakeTokens({ [SOL_MINT]: 100 }),
       clock: fakeClock(0),
     });
@@ -364,13 +341,14 @@ describe("POST /api/view views, labels and Trading Accounts", () => {
   it("streams results Wallet by Wallet, so a slow Wallet doesn't hold up the rest", async () => {
     let release!: () => void;
     const slow = new Promise<void>((r) => (release = r));
-    const rpc = deps().rpc;
+    const chain = deps().chain;
     server = await startTestServer({
       ...deps(),
-      rpc: {
-        async call(method, params) {
-          if (method === "getBalance" && params[0] === WALLET) await slow;
-          return rpc.call(method, params);
+      chain: {
+        ...chain,
+        async balance(wallet) {
+          if (wallet === WALLET) await slow;
+          return chain.balance(wallet);
         },
       },
     });
@@ -414,7 +392,7 @@ async function* readLines(body: ReadableStream<Uint8Array>) {
 describe("POST /api/view when the token lookup fails", () => {
   it("shows assets as unpriced instead of failing", async () => {
     server = await startTestServer({
-      rpc: walletRpc({ lamports: 1_000_000_000 }),
+      chain: fakeChain({ wallets: { [WALLET]: { lamports: 1_000_000_000 } } }),
       tokens: { getTokenInfo: async () => { throw new Error("jupiter down"); } },
       clock: fakeClock(0),
     });
@@ -434,44 +412,44 @@ describe("POST /api/view Venue Status", () => {
   const venueOf = (body: any, name: string) => body.wallets[0].venues.find((v: any) => v.venue === name);
 
   it("is green when just fetched and the RPC is near the chain tip", async () => {
-    const rpc = walletRpc({ slot: 1_000, tipSlot: 1_150, lamports: 1 });
-    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ rpc }), perps({ slot: 1_100 })] });
+    const chain = fakeChain({ slot: 1_000, tip: 1_150, wallets: { [WALLET]: { lamports: 1 } } });
+    server = await startTestServer({ chain, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ chain }), perps({ slot: 1_100 })] });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     expect(venueOf(res.body, "holdings")).toMatchObject({ status: "green", slot: 1_000, fetchedAt: 0 });
     expect(venueOf(res.body, "fake-perps")).toMatchObject({ status: "green", slot: 1_100 });
   });
 
   it("is yellow when the RPC lags more than about 150 slots behind the chain tip", async () => {
-    const rpc = walletRpc({ slot: 1_000, tipSlot: 1_151, lamports: 1 });
-    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ rpc }), perps({ slot: 1_151 })] });
+    const chain = fakeChain({ slot: 1_000, tip: 1_151, wallets: { [WALLET]: { lamports: 1 } } });
+    server = await startTestServer({ chain, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ chain }), perps({ slot: 1_151 })] });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     expect(venueOf(res.body, "holdings").status).toBe("yellow");
     expect(venueOf(res.body, "fake-perps").status).toBe("green");
   });
 
   it("is yellow when the chain tip can't be read", async () => {
-    const rpc = walletRpc({ lamports: 1, tipSlot: new Error("getSlot down") });
-    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0) });
+    const chain = fakeChain({ tip: new Error("getSlot down"), wallets: { [WALLET]: { lamports: 1 } } });
+    server = await startTestServer({ chain, tokens: fakeTokens({}), clock: fakeClock(0) });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     expect(venueOf(res.body, "holdings").status).toBe("yellow");
   });
 
   it("is yellow when the data is 60 seconds old or more by the time it is sent", async () => {
     const clock = fakeClock(10_000);
-    const rpc = walletRpc({ lamports: 1 });
+    const chain = fakeChain({ wallets: { [WALLET]: { lamports: 1 } } });
     const slow = perps({ name: "slow", onRead: () => clock.advance(60_000) });
-    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock, venues: [slow] });
+    server = await startTestServer({ chain, tokens: fakeTokens({}), clock, venues: [slow] });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     expect(venueOf(res.body, "slow")).toMatchObject({ status: "yellow", fetchedAt: 10_000 });
   });
 
   it("is red for a failing Venue while the other Venues still show their data", async () => {
-    const rpc = walletRpc({ lamports: 2_000_000_000 });
+    const chain = fakeChain({ wallets: { [WALLET]: { lamports: 2_000_000_000 } } });
     server = await startTestServer({
-      rpc,
+      chain,
       tokens: fakeTokens({ [SOL_MINT]: 100 }),
       clock: fakeClock(5),
-      venues: [createHoldingsVenue({ rpc }), perps({ fail: new Error("venue down") })],
+      venues: [createHoldingsVenue({ chain }), perps({ fail: new Error("venue down") })],
     });
     const res = await server.post("/api/view", { wallets: [WALLET] });
     expect(res.status).toBe(200);
@@ -481,8 +459,8 @@ describe("POST /api/view Venue Status", () => {
   });
 
   it("reports the same colours on the streaming endpoint", async () => {
-    const rpc = walletRpc({ slot: 1_000, tipSlot: 2_000, lamports: 1 });
-    server = await startTestServer({ rpc, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ rpc }), perps({ fail: new Error("x") })] });
+    const chain = fakeChain({ slot: 1_000, tip: 2_000, wallets: { [WALLET]: { lamports: 1 } } });
+    server = await startTestServer({ chain, tokens: fakeTokens({}), clock: fakeClock(0), venues: [createHoldingsVenue({ chain }), perps({ fail: new Error("x") })] });
     const res = await fetch(server.url + "/api/view/stream", { method: "POST", body: JSON.stringify({ wallets: [WALLET] }) });
     const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
     const wallet = lines.find((l) => l.type === "wallet").wallet;
@@ -492,7 +470,7 @@ describe("POST /api/view Venue Status", () => {
 
 describe("web page freshness", () => {
   it("has a refresh button, shows when data was updated and refreshes every 30 seconds", async () => {
-    server = await startTestServer({ rpc: fakeRpc({}), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: fakeChain({}), tokens: fakeTokens({}), clock: fakeClock(0) });
     const html = await (await fetch(server.url + "/")).text();
     expect(html).toContain('id="refresh"');
     expect(html).toContain("updated");
@@ -500,7 +478,7 @@ describe("web page freshness", () => {
   });
 
   it("is given the server's freshness limit rather than keeping its own", async () => {
-    server = await startTestServer({ rpc: fakeRpc({}), tokens: fakeTokens({}), clock: fakeClock(0) });
+    server = await startTestServer({ chain: fakeChain({}), tokens: fakeTokens({}), clock: fakeClock(0) });
     const html = await (await fetch(server.url + "/")).text();
     expect(html).toContain(`const FRESH_MS = ${FRESH_MS};`);
     expect(html).not.toContain("__FRESH_MS__");

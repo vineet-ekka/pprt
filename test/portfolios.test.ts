@@ -1,9 +1,8 @@
 // Seam 1: saving and changing Portfolios through the HTTP API, as the web page does.
 import { afterEach, describe, expect, it } from "vitest";
 import { encodeBase58 } from "../src/address.js";
-import { TOKEN_PROGRAM } from "../src/venues/holdings.js";
 import { openPortfolioStore } from "../src/portfolios.js";
-import { startTestServer, walletRpc, byWalletRpc, accountRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
+import { startTestServer, fakeChain, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
 
 const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 const WALLET_2 = "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4";
@@ -13,15 +12,10 @@ const MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 let server: TestServer | undefined;
 afterEach(async () => server?.close());
 
-const wallets = byWalletRpc({
-  [WALLET]: walletRpc({ lamports: 1 }),
-  [WALLET_2]: walletRpc({ lamports: 1 }),
-  [TOKEN_ACCOUNT]: accountRpc({ owner: TOKEN_PROGRAM, parsed: { type: "account", info: { owner: WALLET_2, mint: MINT } } }),
-  [MINT]: accountRpc({ owner: TOKEN_PROGRAM, parsed: { type: "mint", info: {} } }),
-});
+const wallets = fakeChain({ wallets: { [WALLET]: { lamports: 1 }, [WALLET_2]: { lamports: 1 } }, accounts: { [TOKEN_ACCOUNT]: { kind: "token-account", wallet: WALLET_2 }, [MINT]: { kind: "mint" } } });
 
 async function start(store = openPortfolioStore(":memory:")) {
-  server = await startTestServer({ rpc: wallets, tokens: fakeTokens({}), clock: fakeClock(0), portfolios: store });
+  server = await startTestServer({ chain: wallets, tokens: fakeTokens({}), clock: fakeClock(0), portfolios: store });
   return server;
 }
 

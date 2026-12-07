@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "./ports.js";
+import type { Chain, Clock, TokenInfo, TokenInfoService } from "./ports.js";
 import type { PricedAsset, Venue, VenueResult } from "./venue.js";
 import { assetsOf, combine, sumUsd } from "./combine.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
@@ -9,7 +9,7 @@ import type { Portfolio, PortfolioStore, PortfolioWallet, Snapshot } from "./por
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
 export interface AppDeps {
-  rpc: SolanaRpc;
+  chain: Chain;
   tokens: TokenInfoService;
   clock: Clock;
   venues?: Venue[];
@@ -38,7 +38,7 @@ export const HISTORY_KEPT_MS = 365 * 24 * 60 * 60_000;
 const PAGE = new URL("../public/index.html", import.meta.url);
 
 export function createAppServer(deps: AppDeps) {
-  const venues = deps.venues ?? [createHoldingsVenue({ rpc: deps.rpc })];
+  const venues = deps.venues ?? [createHoldingsVenue({ chain: deps.chain })];
 
   /**
    * Token names and prices for one refresh. Each mint is looked up once per refresh, so every
@@ -65,7 +65,7 @@ export function createAppServer(deps: AppDeps) {
   }
 
   /** The chain tip, read once per refresh to measure each Venue's RPC lag; null if it can't be read. */
-  const readTip = () => deps.rpc.call<number>("getSlot", [{ commitment: "confirmed" }]).catch(() => null);
+  const readTip = () => deps.chain.tip().catch(() => null);
 
   async function readWallet({ wallet, note, warning }: CheckedWallet, labels: Labels, tip: Promise<number | null>) {
     const label = labels[wallet];
@@ -179,7 +179,7 @@ export function createAppServer(deps: AppDeps) {
     // Counted before token accounts are swapped for owners: a swap never adds a Wallet.
     if (format.valid.length > MAX_WALLETS)
       return { error: `You entered ${format.valid.length} Wallets; at most ${MAX_WALLETS} can be viewed at once.` };
-    const checked = await checkAddresses(deps.rpc, format.valid);
+    const checked = await checkAddresses(deps.chain, format.valid);
     const finalLabels: Labels = {};
     for (const w of checked.wallets) {
       const label = labels[w.wallet] ?? (w.entered === undefined ? undefined : labels[w.entered]);

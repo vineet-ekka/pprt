@@ -1,65 +1,27 @@
 // Holdings: what a Wallet holds directly. SOL, tokens from both token programs, and native stake.
-import type { SolanaRpc } from "../ports.js";
+import type { Chain } from "../ports.js";
 import { formatUnits, type Asset, type Venue } from "../venue.js";
 
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
-export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-export const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
-
-export const STAKE_PROGRAM = "Stake11111111111111111111111111111111111111";
 
 const SOL_DECIMALS = 9;
 const solAsset = (lamports: number): Asset => ({ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: formatUnits(BigInt(lamports), SOL_DECIMALS), decimals: SOL_DECIMALS });
-/** Where the withdraw authority sits in a stake account: 4-byte state tag, 8-byte rent reserve, 32-byte staker. */
-const WITHDRAWER_OFFSET = 44;
 
-interface StakeAccounts {
-  context: { slot: number };
-  value: { pubkey: string; account: { lamports: number } }[];
-}
-
-interface ParsedTokenAccounts {
-  context: { slot: number };
-  value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string; decimals: number } } } } } }[];
-}
-
-export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
-  const tokenAccounts = (wallet: string, programId: string) =>
-    rpc.call<ParsedTokenAccounts>("getTokenAccountsByOwner", [
-      wallet,
-      { programId },
-      { encoding: "jsonParsed", commitment: "confirmed" },
-    ]);
-
-  // Native stake: stake accounts whose withdraw authority is the Wallet (spec 1.1).
-  const stakeAccounts = (wallet: string) =>
-    rpc.call<StakeAccounts>("getProgramAccounts", [
-      STAKE_PROGRAM,
-      { encoding: "jsonParsed", commitment: "confirmed", withContext: true, filters: [{ memcmp: { offset: WITHDRAWER_OFFSET, bytes: wallet } }] },
-    ]);
-
+export function createHoldingsVenue({ chain }: { chain: Chain }): Venue {
   return {
     name: "holdings",
     async read(wallet) {
-      const [balance, classic, token2022, stake] = await Promise.all([
-        rpc.call<{ context: { slot: number }; value: number }>("getBalance", [wallet, { commitment: "confirmed" }]),
-        tokenAccounts(wallet, TOKEN_PROGRAM),
-        tokenAccounts(wallet, TOKEN_2022_PROGRAM),
-        stakeAccounts(wallet),
-      ]);
+      const [balance, tokens, stake] = await Promise.all([chain.balance(wallet), chain.tokenAccounts(wallet), chain.stakeAccounts(wallet)]);
 
       // A Wallet can hold one mint in several token accounts; add them up per mint.
       const amountByMint = new Map<string, { raw: bigint; decimals: number }>();
-      for (const tokenAccount of [...classic.value, ...token2022.value]) {
-        const { mint, tokenAmount } = tokenAccount.account.data.parsed.info;
-        const raw = BigInt(tokenAmount.amount);
+      for (const { mint, raw, decimals } of tokens.value) {
         if (raw === 0n) continue;
-        const sofar = amountByMint.get(mint);
-        amountByMint.set(mint, { raw: (sofar?.raw ?? 0n) + raw, decimals: tokenAmount.decimals });
+        amountByMint.set(mint, { raw: (amountByMint.get(mint)?.raw ?? 0n) + raw, decimals });
       }
 
       return {
-        slot: Math.min(balance.context.slot, classic.context.slot, token2022.context.slot, stake.context.slot),
+        slot: Math.min(balance.slot, tokens.slot, stake.slot),
         tradingAccounts: [
           {
             address: wallet,
@@ -71,11 +33,11 @@ export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
             ],
           },
           // The whole balance counts, rent reserve included: it all comes back to the Wallet on withdrawal.
-          ...stake.value.map(({ pubkey, account }) => ({
-            address: pubkey,
+          ...stake.value.map(({ address, lamports }) => ({
+            address,
             kind: "stake",
-            id: `Stake account ${pubkey.slice(0, 4)}…${pubkey.slice(-4)}`,
-            assets: [solAsset(account.lamports)],
+            id: `Stake account ${address.slice(0, 4)}…${address.slice(-4)}`,
+            assets: [solAsset(lamports)],
           })),
         ],
       };

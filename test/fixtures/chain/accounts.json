@@ -1,0 +1,227 @@
+{
+  "recordedAt": "2026-12-07T18:46:19.928Z",
+  "calls": [
+    {
+      "method": "getAccountInfo",
+      "params": [
+        "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+        {
+          "encoding": "jsonParsed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "apiVersion": "4.5.0-rc.1",
+            "slot": 478693330
+          },
+          "value": {
+            "data": [
+              "",
+              "base64"
+            ],
+            "executable": false,
+            "lamports": 39869364,
+            "owner": "11111111111111111111111111111111",
+            "rentEpoch": 18446744073709552000,
+            "space": 0
+          }
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getAccountInfo",
+      "params": [
+        "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        {
+          "encoding": "jsonParsed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "apiVersion": "4.5.0-rc.1",
+            "slot": 478693330
+          },
+          "value": {
+            "data": {
+              "parsed": {
+                "info": {
+                  "decimals": 6,
+                  "freezeAuthority": "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYwrRCrar",
+                  "isInitialized": true,
+                  "mintAuthority": "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
+                  "supply": "8491651492565006"
+                },
+                "type": "mint"
+              },
+              "program": "spl-token",
+              "space": 82
+            },
+            "executable": false,
+            "lamports": 564001705209,
+            "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "rentEpoch": 18446744073709552000,
+            "space": 82
+          }
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getAccountInfo",
+      "params": [
+        "25j4f2mKY5taQ3KnnUbk9KriZTbawDaoaiAYL1MPBkNS",
+        {
+          "encoding": "jsonParsed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "apiVersion": "4.5.0-rc.1",
+            "slot": 478693331
+          },
+          "value": {
+            "data": {
+              "parsed": {
+                "info": {
+                  "isNative": false,
+                  "mint": "iNxCAjhbc4L5jVEe3ajHdY28rqcNBGPpqMVkiEZZppp",
+                  "owner": "SBKL5VBhPL68Fx7goXmEHfXiWGnmzXM67A4T4Ut7qcH",
+                  "state": "initialized",
+                  "tokenAmount": {
+                    "amount": "8414100",
+                    "decimals": 6,
+                    "uiAmount": 8.4141,
+                    "uiAmountString": "8.4141"
+                  }
+                },
+                "type": "account"
+              },
+              "program": "spl-token",
+              "space": 165
+            },
+            "executable": false,
+            "lamports": 2039280,
+            "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "rentEpoch": 18446744073709552000,
+            "space": 165
+          }
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getAccountInfo",
+      "params": [
+        "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+        {
+          "encoding": "jsonParsed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "apiVersion": "4.5.0-rc.1",
+            "slot": 478693331
+          },
+          "value": {
+            "data": {
+              "parsed": {
+                "info": {
+                  "programData": "4Ec7ZxZS6Sbdg5UGSLHbAnM7GQHp2eFd4KYWRexAipQT"
+                },
+                "type": "program"
+              },
+              "program": "bpf-upgradeable-loader",
+              "space": 36
+            },
+            "executable": true,
+            "lamports": 7035267256,
+            "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+            "rentEpoch": 18446744073709552000,
+            "space": 36
+          }
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getAccountInfo",
+      "params": [
+        "9sKWTSsnxHuRHSWtzmdftT39nFdk5DZFdKiAEQ1nkJG2",
+        {
+          "encoding": "jsonParsed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "apiVersion": "4.5.0-rc.1",
+            "slot": 478693331
+          },
+          "value": null
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getSignaturesForAddress",
+      "params": [
+        "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+        {
+          "limit": 1
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": [
+          {
+            "blockTime": 1795686425,
+            "confirmationStatus": "finalized",
+            "err": null,
+            "memo": null,
+            "signature": "4Nffj4YCfYEa4DY6zZ6gGu19EHiKzTXriTMsVL6f29Fz7EewTZgtsfTBfbCvzs8cLZTNe4Ws89j15CpNztsC387q",
+            "slot": 474103187,
+            "transactionIndex": 80
+          }
+        ],
+        "id": 1
+      }
+    },
+    {
+      "method": "getSignaturesForAddress",
+      "params": [
+        "9sKWTSsnxHuRHSWtzmdftT39nFdk5DZFdKiAEQ1nkJG2",
+        {
+          "limit": 1
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": [],
+        "id": 1
+      }
+    },
+    {
+      "method": "getSlot",
+      "params": [
+        {
+          "commitment": "confirmed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": 478693381,
+        "id": 1
+      }
+    }
+  ]
+}

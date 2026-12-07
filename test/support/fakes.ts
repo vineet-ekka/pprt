@@ -1,11 +1,9 @@
 import type { AddressInfo } from "node:net";
 import { createAppServer, type AppDeps } from "../../src/app.js";
-import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "../../src/ports.js";
-import { STAKE_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
-import { SYSTEM_PROGRAM } from "../../src/address.js";
+import type { AccountKind, Chain, Clock, SolanaRpc, TokenInfo, TokenInfoService } from "../../src/ports.js";
 import { openPortfolioStore } from "../../src/portfolios.js";
 
-/** Fake RPC: each method returns a fixed result, or throws if given an Error. */
+/** Fake raw RPC, for Chain adapter tests: each method returns a fixed result, or throws if given an Error. */
 export function fakeRpc(results: Record<string, unknown>): SolanaRpc {
   return {
     async call(method) {
@@ -17,7 +15,7 @@ export function fakeRpc(results: Record<string, unknown>): SolanaRpc {
   };
 }
 
-/** Replays recorded mainnet JSON-RPC responses, matched by method and params. */
+/** Replays recorded mainnet JSON-RPC responses (Chain adapter tests), matched by method and params. */
 export function fixtureRpc(
   calls: { method: string; params: unknown[]; response: { result?: unknown; error?: unknown } }[],
 ): SolanaRpc {
@@ -31,71 +29,73 @@ export function fixtureRpc(
   };
 }
 
-/** Fake RPC for one Wallet: SOL balance, token accounts and stake accounts, in the RPC's jsonParsed shape. */
-export function walletRpc({
-  slot = 1,
-  lamports,
-  tokens = [],
-  stakes = [],
-  history = true,
-  tipSlot = slot,
-}: {
-  slot?: number;
-  /** The chain tip getSlot reports (defaults to `slot`: no lag), or an Error to make getSlot fail. */
-  tipSlot?: number | Error;
+export interface FakeWallet {
   lamports: number;
-  tokens?: { mint: string; amount: string; decimals: number; program?: "token" | "token-2022" }[];
+  /** Raw amounts in base units, as strings. */
+  tokens?: { mint: string; amount: string; decimals: number }[];
   /** Stake accounts the Wallet can withdraw from. */
   stakes?: { address: string; lamports: number }[];
-  /** Whether the Wallet has any past transactions. */
+  /** Whether the Wallet has any past transactions (default true). */
   history?: boolean;
-}): SolanaRpc {
-  const programIds = { token: TOKEN_PROGRAM, "token-2022": TOKEN_2022_PROGRAM };
-  return {
-    async call(method, params) {
-      if (method === "getAccountInfo")
-        return { context: { slot }, value: lamports ? { owner: SYSTEM_PROGRAM, lamports, data: ["", "base64"] } : null } as never;
-      if (method === "getSlot") {
-        if (tipSlot instanceof Error) throw tipSlot;
-        return tipSlot as never;
-      }
-      if (method === "getSignaturesForAddress") return (history ? [{ signature: "fake-signature" }] : []) as never;
-      if (method === "getBalance") return { context: { slot }, value: lamports } as never;
-      if (method === "getTokenAccountsByOwner") {
-        const programId = (params[1] as { programId: string }).programId;
-        const value = tokens
-          .filter((t) => programIds[t.program ?? "token"] === programId)
-          .map((t, i) => ({
-            pubkey: `fake-token-account-${i}`,
-            account: {
-              owner: programId,
-              data: { parsed: { info: { mint: t.mint, tokenAmount: { amount: t.amount, decimals: t.decimals } } } },
-            },
-          }));
-        return { context: { slot }, value } as never;
-      }
-      if (method === "getProgramAccounts" && params[0] === STAKE_PROGRAM)
-        return { context: { slot }, value: stakes.map((s) => ({ pubkey: s.address, account: { lamports: s.lamports } })) } as never;
-      throw new Error(`walletRpc: unexpected ${method}`);
+}
+
+export type FakeChain = Chain & {
+  /** The Wallets read, one entry per Wallet refresh. */
+  reads: string[];
+  /** When set, every Wallet read fails with this error. */
+  fail?: Error;
+};
+
+/**
+ * Fake Chain. A Wallet with SOL is a Wallet; one with none is "missing", like an unfunded address on chain.
+ * Other addresses are what `accounts` says; any other address can't be read.
+ */
+export function fakeChain({
+  slot = 1,
+  tip = slot,
+  wallets = {},
+  accounts = {},
+}: {
+  /** The slot every read reports. */
+  slot?: number;
+  /** The chain tip (defaults to `slot`: no lag), or an Error to make reading it fail. */
+  tip?: number | Error;
+  wallets?: Record<string, FakeWallet>;
+  accounts?: Record<string, AccountKind>;
+}): FakeChain {
+  const walletAt = (address: string) => {
+    const wallet = wallets[address];
+    if (!wallet) throw new Error(`fakeChain: no Wallet ${address}`);
+    return wallet;
+  };
+  const chain: FakeChain = {
+    reads: [],
+    async balance(address) {
+      chain.reads.push(address);
+      if (chain.fail) throw chain.fail;
+      return { slot, value: walletAt(address).lamports };
+    },
+    async tokenAccounts(address) {
+      if (chain.fail) throw chain.fail;
+      return { slot, value: (walletAt(address).tokens ?? []).map((t) => ({ mint: t.mint, raw: BigInt(t.amount), decimals: t.decimals })) };
+    },
+    async stakeAccounts(address) {
+      if (chain.fail) throw chain.fail;
+      return { slot, value: walletAt(address).stakes ?? [] };
+    },
+    async account(address) {
+      if (accounts[address]) return accounts[address]!;
+      return walletAt(address).lamports ? { kind: "wallet" } : { kind: "missing" };
+    },
+    async hasHistory(address) {
+      return wallets[address]?.history ?? true;
+    },
+    async tip() {
+      if (tip instanceof Error) throw tip;
+      return tip;
     },
   };
-}
-
-/** Fake RPC for an address that is not a Wallet: getAccountInfo returns this account (jsonParsed shape). */
-export function accountRpc(account: { owner: string; parsed?: unknown }): SolanaRpc {
-  return fakeRpc({ getAccountInfo: { context: { slot: 1 }, value: { owner: account.owner, lamports: 2_039_280, data: account.parsed ? { parsed: account.parsed } : ["", "base64"] } } });
-}
-
-/** Routes each call to the fake RPC for its Wallet: the first parameter, or the withdraw-authority filter of a stake lookup. getSlot goes to the first one. */
-export function byWalletRpc(rpcs: Record<string, SolanaRpc>): SolanaRpc {
-  const walletOf = (method: string, params: unknown[]) =>
-    method === "getProgramAccounts"
-      ? (params[1] as { filters: { memcmp: { bytes: string } }[] }).filters[0]!.memcmp.bytes
-      : (params[0] as string);
-  return {
-    call: (method, params) =>
-      (method === "getSlot" ? Object.values(rpcs)[0]! : rpcs[walletOf(method, params)]!).call(method, params),
-  };
+  return chain;
 }
 
 /** Fake Jupiter token lookup: prices and names by mint; `calls` records the mints asked for in each request. */

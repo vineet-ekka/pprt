@@ -1,5 +1,6 @@
 import { createAppServer } from "./app.js";
 import { createHttpRpc } from "./rpc.js";
+import { createRpcChain } from "./chain.js";
 import { createJupiterTokens } from "./jupiter.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
 import { openPortfolioStore } from "./portfolios.js";
@@ -17,12 +18,12 @@ const port = Number(process.env.PORT ?? 3000);
 // Saved Portfolios live in one SQLite file.
 const dbPath = process.env.DB_PATH ?? "portfolios.db";
 
-const rpc = createHttpRpc(rpcUrl);
+const chain = createRpcChain(createHttpRpc(rpcUrl));
 // FAKE_VENUE=1 adds a made-up Venue with Trading Accounts, to see several Venues on the page.
-const venues = [createHoldingsVenue({ rpc }), ...(process.env.FAKE_VENUE === "1" ? [createFakeVenue({ accounts: demoAccounts })] : [])];
+const venues = [createHoldingsVenue({ chain }), ...(process.env.FAKE_VENUE === "1" ? [createFakeVenue({ accounts: demoAccounts })] : [])];
 
 const app = createAppServer({
-  rpc,
+  chain,
   venues,
   tokens: createJupiterTokens({ apiKey: process.env.JUPITER_API_KEY }),
   clock: { now: () => Date.now() },

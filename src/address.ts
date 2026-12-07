@@ -1,9 +1,7 @@
 // Address checks (spec 1.1, "Address checks"): parse the pasted text, then sort each address into a Wallet or a rejection.
-import type { SolanaRpc } from "./ports.js";
-import { TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "./venues/holdings.js";
+import type { AccountKind, Chain } from "./ports.js";
 
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-export const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 export const MAX_WALLETS = 20;
 
 export function decodeBase58(s: string): Uint8Array | null {
@@ -82,40 +80,36 @@ export function checkFormat(addresses: string[]): { valid: string[]; rejected: R
   return { valid, rejected };
 }
 
-interface AccountInfo {
-  owner: string;
-  lamports: number;
-  data: { parsed?: { type?: string; info?: { owner?: string } } } | unknown[];
-}
-
 /** Checks 2–4 for one well-formed address. */
-export async function checkAddress(rpc: SolanaRpc, address: string): Promise<CheckedWallet | Rejected> {
-  let account: AccountInfo | null;
+export async function checkAddress(chain: Chain, address: string): Promise<CheckedWallet | Rejected> {
+  let account: AccountKind;
   try {
-    ({ value: account } = await rpc.call<{ value: AccountInfo | null }>("getAccountInfo", [address, { encoding: "jsonParsed" }]));
+    account = await chain.account(address);
   } catch {
     return { wallet: address, warning: "Couldn't check this address; showing it as a Wallet" };
   }
-  if (account === null) {
-    const history = await rpc.call<unknown[]>("getSignaturesForAddress", [address, { limit: 1 }]).catch(() => null);
-    if (history?.length === 0) return { wallet: address, warning: "This Wallet has no balance and no history. Check the address is right." };
-    return { wallet: address };
+  switch (account.kind) {
+    case "wallet":
+      return { wallet: address };
+    case "missing": {
+      const history = await chain.hasHistory(address).catch(() => null);
+      if (history === false) return { wallet: address, warning: "This Wallet has no balance and no history. Check the address is right." };
+      return { wallet: address };
+    }
+    case "nonce":
+      return { address, reason: "This is a nonce account, not a Wallet." };
+    case "token-account":
+      return { wallet: account.wallet, entered: address, note: `You entered token account ${address}; it was replaced by the Wallet that owns it.` };
+    case "mint":
+      return { address, reason: "This is a token mint, not a Wallet." };
+    case "program-owned":
+      return { address, reason: `This account is owned by program ${account.owner}, so it is not a Wallet.` };
   }
-  const parsed = Array.isArray(account.data) ? undefined : account.data.parsed;
-  // A Wallet holds no data; a System-owned account with data (a nonce account) is not a Wallet.
-  if (account.owner === SYSTEM_PROGRAM && !parsed) return { wallet: address };
-  if (account.owner === SYSTEM_PROGRAM) return { address, reason: "This is a nonce account, not a Wallet." };
-  const isTokenProgram = account.owner === TOKEN_PROGRAM || account.owner === TOKEN_2022_PROGRAM;
-  if (isTokenProgram && parsed?.type === "account" && parsed.info?.owner)
-    return { wallet: parsed.info.owner, entered: address, note: `You entered token account ${address}; it was replaced by the Wallet that owns it.` };
-  if (isTokenProgram && parsed?.type === "mint")
-    return { address, reason: "This is a token mint, not a Wallet." };
-  return { address, reason: `This account is owned by program ${account.owner}, so it is not a Wallet.` };
 }
 
 /** Checks every address, then drops Wallets already listed (a token account may resolve to a Wallet also entered). */
-export async function checkAddresses(rpc: SolanaRpc, addresses: string[]): Promise<{ wallets: CheckedWallet[]; rejected: Rejected[] }> {
-  const results = await Promise.all(addresses.map((a) => checkAddress(rpc, a)));
+export async function checkAddresses(chain: Chain, addresses: string[]): Promise<{ wallets: CheckedWallet[]; rejected: Rejected[] }> {
+  const results = await Promise.all(addresses.map((a) => checkAddress(chain, a)));
   const byWallet = new Map<string, CheckedWallet>();
   const rejected: Rejected[] = [];
   for (const r of results) {

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createHoldingsVenue, SOL_MINT } from "../src/venues/holdings.js";
+import { createRpcChain } from "../src/chain.js";
 import { fixtureRpc } from "./support/fakes.js";
 
 const load = (name: string) =>
@@ -9,7 +10,7 @@ const load = (name: string) =>
 
 async function readFixture(name: string) {
   const fixture = load(name);
-  const venue = createHoldingsVenue({ rpc: fixtureRpc(fixture.calls) });
+  const venue = createHoldingsVenue({ chain: createRpcChain(fixtureRpc(fixture.calls)) });
   const result = await venue.read(fixture.wallet);
   const accounts = result.tradingAccounts.map(({ address, kind, id }) => ({ address, kind, id }));
   return { fixture, accounts, result };
@@ -59,7 +60,7 @@ describe("Holdings Venue (recorded mainnet)", () => {
     const fixture = load("stake");
     const rpc = fixtureRpc(fixture.calls);
     const methods: string[] = [];
-    const venue = createHoldingsVenue({ rpc: { call: (method, params) => (methods.push(method), rpc.call(method, params)) } });
+    const venue = createHoldingsVenue({ chain: createRpcChain({ call: (method, params) => (methods.push(method), rpc.call(method, params)) }) });
     await venue.read(fixture.wallet);
     expect(methods.filter((m) => m === "getProgramAccounts")).toHaveLength(1);
   });

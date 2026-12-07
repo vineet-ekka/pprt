@@ -1,7 +1,7 @@
 // Seam 1: value history of saved Portfolios, driven through the HTTP API with the fake clock.
 import { afterEach, describe, expect, it } from "vitest";
 import { SOL_MINT } from "../src/venues/holdings.js";
-import { startTestServer, walletRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
+import { startTestServer, fakeChain, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
 
 const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 const MIN = 60_000;
@@ -16,7 +16,7 @@ async function setup() {
   const clock = fakeClock(START);
   const prices = { [SOL_MINT]: 100 };
   const tokens = fakeTokens(prices);
-  server = await startTestServer({ rpc: walletRpc({ lamports: 2_000_000_000 }), tokens, clock });
+  server = await startTestServer({ chain: fakeChain({ wallets: { [WALLET]: { lamports: 2_000_000_000 } } }), tokens, clock });
   const { token } = (await server.request("POST", "/api/portfolios", { body: { name: "Funds", wallets: [WALLET] } })).body;
   const history = async () => (await server!.request("GET", "/api/portfolio/history", { token })).body.points as any[];
   /** Runs the background refresh every 5 minutes for `ms`, opening the Portfolio daily so it never pauses. */
