@@ -64,6 +64,8 @@ export interface CheckedWallet {
   wallet: string;
   /** Set when the entered address was replaced by this Wallet. */
   note?: string;
+  /** The address entered, when it was replaced by this Wallet. */
+  entered?: string;
   /** Set when the Wallet looks unused, or could not be checked. */
   warning?: string;
 }
@@ -105,7 +107,7 @@ export async function checkAddress(rpc: SolanaRpc, address: string): Promise<Che
   if (account.owner === SYSTEM_PROGRAM) return { address, reason: "This is a nonce account, not a Wallet." };
   const isTokenProgram = account.owner === TOKEN_PROGRAM || account.owner === TOKEN_2022_PROGRAM;
   if (isTokenProgram && parsed?.type === "account" && parsed.info?.owner)
-    return { wallet: parsed.info.owner, note: `You entered token account ${address}; it was replaced by the Wallet that owns it.` };
+    return { wallet: parsed.info.owner, entered: address, note: `You entered token account ${address}; it was replaced by the Wallet that owns it.` };
   if (isTokenProgram && parsed?.type === "mint")
     return { address, reason: "This is a token mint, not a Wallet." };
   return { address, reason: `This account is owned by program ${account.owner}, so it is not a Wallet.` };

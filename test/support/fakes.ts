@@ -3,6 +3,7 @@ import { createAppServer, type AppDeps } from "../../src/app.js";
 import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "../../src/ports.js";
 import { TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
 import { SYSTEM_PROGRAM } from "../../src/address.js";
+import { openPortfolioStore } from "../../src/portfolios.js";
 
 /** Fake RPC: each method returns a fixed result, or throws if given an Error. */
 export function fakeRpc(results: Record<string, unknown>): SolanaRpc {
@@ -113,11 +114,14 @@ export function fakeClock(ms: number): Clock & { advance(by: number): void } {
 export interface TestServer {
   url: string;
   post(path: string, body: unknown): Promise<{ status: number; body: any }>;
+  /** Any method, with an optional Portfolio Link token sent as the bearer credential. */
+  request(method: string, path: string, opts?: { body?: unknown; token?: string }): Promise<{ status: number; body: any }>;
   close(): Promise<void>;
 }
 
-export async function startTestServer(deps: AppDeps): Promise<TestServer> {
-  const server = createAppServer(deps);
+/** Starts the app; Portfolios go to a fresh in-memory database unless a store is given. */
+export async function startTestServer(deps: Omit<AppDeps, "portfolios"> & Partial<Pick<AppDeps, "portfolios">>): Promise<TestServer> {
+  const server = createAppServer({ portfolios: openPortfolioStore(":memory:"), ...deps });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
@@ -125,6 +129,14 @@ export async function startTestServer(deps: AppDeps): Promise<TestServer> {
     async post(path, body) {
       const res = await fetch(url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       return { status: res.status, body: await res.json() };
+    },
+    async request(method, path, { body, token } = {}) {
+      const headers: Record<string, string> = {};
+      if (body !== undefined) headers["content-type"] = "application/json";
+      if (token !== undefined) headers.authorization = `Bearer ${token}`;
+      const res = await fetch(url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text) : null };
     },
     close: () => new Promise((r) => server.close(() => r())),
   };

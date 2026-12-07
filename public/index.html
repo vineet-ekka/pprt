@@ -18,17 +18,33 @@
     .combined { background: #f6f6f6; padding: .5rem 1rem; }
     .status { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .3em; }
     .status.green { background: #2a2; } .status.yellow { background: #db0; } .status.red { background: #d22; }
+    .portfolio { background: #eef4ff; padding: .5rem 1rem; margin: 1rem 0; }
+    .portfolio input[type=text] { width: auto; }
+    .link { word-break: break-all; }
     .ago { font-size: .75em; font-weight: normal; color: #555; }
   </style>
 </head>
 <body>
   <h1>Solana Portfolio</h1>
+  <nav id="mine" aria-label="My Portfolios"></nav>
   <form id="form">
     <label for="wallet">Wallet addresses (up to 20, separated by commas, spaces or new lines)</label>
     <textarea id="wallet" name="wallet" rows="4" required autocomplete="off"></textarea>
     <button type="submit">Show</button>
     <button type="button" id="refresh" disabled>Refresh</button>
   </form>
+  <section id="portfolio" class="portfolio" hidden>
+    <!-- Not saved yet: name and save. Saved: rename, save Wallet and label changes, new link, delete. -->
+    <form id="save-form">
+      <label>Portfolio name <input type="text" id="portfolio-name" maxlength="80" required placeholder="e.g. Funds I watch" /></label>
+      <button type="submit" id="save">Save as Portfolio</button>
+      <span id="saved-actions" hidden>
+        <button type="button" id="new-link">Make a new link</button>
+        <button type="button" id="delete">Delete Portfolio</button>
+      </span>
+    </form>
+    <div id="portfolio-msg" aria-live="polite"></div>
+  </section>
   <label><input type="checkbox" id="show-small" /> Show tokens worth under $1</label>
   <div id="out" aria-live="polite"></div>
   <script>
@@ -135,6 +151,7 @@
           out.innerHTML = `<p class="error">${esc(error)}</p>`; view = null; return;
         }
         lastInput = input;
+        portfolioBox.hidden = false;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
         let next = null;
@@ -172,6 +189,134 @@
       e.preventDefault();
       load(document.getElementById("wallet").value);
     });
+    // ---- Portfolios: saved with a Portfolio Link; the token sits in the page's #p= fragment, never sent in a URL. ----
+    const portfolioBox = document.getElementById("portfolio");
+    const nameInput = document.getElementById("portfolio-name");
+    const saveButton = document.getElementById("save");
+    const savedActions = document.getElementById("saved-actions");
+    const portfolioMsg = document.getElementById("portfolio-msg");
+    const walletInput = document.getElementById("wallet");
+    const mineNav = document.getElementById("mine");
+    let token = null; // the open Portfolio's link token, or null
+
+    /** "My Portfolios": Portfolios created or opened in this browser, kept only in local storage. */
+    const MINE_KEY = "myPortfolios";
+    const mine = () => { try { return JSON.parse(localStorage.getItem(MINE_KEY)) ?? []; } catch { return []; } };
+    const idOf = (t) => t.split(".")[0];
+    function remember(t, name, replaces = t) {
+      const list = mine().filter((p) => idOf(p.token) !== idOf(replaces));
+      list.unshift({ token: t, name });
+      localStorage.setItem(MINE_KEY, JSON.stringify(list));
+      renderMine();
+    }
+    function forget(t) {
+      localStorage.setItem(MINE_KEY, JSON.stringify(mine().filter((p) => p.token !== t)));
+      renderMine();
+    }
+    function renderMine() {
+      const list = mine();
+      mineNav.innerHTML = list.length
+        ? `<strong>My Portfolios:</strong> ${list.map((p) => `<a href="/#p=${encodeURIComponent(p.token)}">${esc(p.name)}</a>`).join(" · ")} · <a href="/">New view</a>`
+        : "";
+    }
+
+    const fullLink = (link) => location.origin + link;
+    const showLink = (body, intro) => {
+      portfolioMsg.innerHTML = `<p>${esc(intro)}</p><p class="link"><a href="${esc(body.link)}">${esc(fullLink(body.link))}</a></p>
+        <p class="warning"><strong>${esc(body.warning)}</strong></p>`;
+    };
+    const showRejected = (rejected) => rejected?.length
+      ? rejected.map((r) => `<p class="error">Not saved: <code>${esc(r.address)}</code>: ${esc(r.reason)}</p>`).join("") : "";
+
+    function setSaved(t) {
+      token = t;
+      saveButton.textContent = t ? "Save changes" : "Save as Portfolio";
+      savedActions.hidden = !t;
+    }
+
+    async function api(method, path, body) {
+      const headers = {};
+      if (body !== undefined) headers["content-type"] = "application/json";
+      if (token) headers.authorization = `Bearer ${token}`;
+      const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await res.text();
+      return { ok: res.ok, status: res.status, body: text ? JSON.parse(text) : null };
+    }
+
+    /** Puts a saved Portfolio's Wallets and labels on the page and loads them. */
+    function showPortfolio(p) {
+      nameInput.value = p.name;
+      for (const k of Object.keys(labels)) delete labels[k];
+      for (const w of p.wallets) if (w.label) labels[w.wallet] = w.label;
+      walletInput.value = p.wallets.map((w) => w.wallet).join("\n");
+      portfolioBox.hidden = false;
+      return load(walletInput.value);
+    }
+
+    async function openFromHash() {
+      const t = new URLSearchParams(location.hash.slice(1)).get("p");
+      if (!t) { setSaved(null); portfolioMsg.innerHTML = ""; return; }
+      setSaved(t);
+      const res = await api("GET", "/api/portfolio");
+      if (!res.ok) {
+        if (res.status === 404) forget(t);
+        setSaved(null);
+        portfolioBox.hidden = true;
+        out.innerHTML = `<p class="error">${esc(res.body?.error ?? "Couldn't open this Portfolio")}</p>`;
+        return;
+      }
+      remember(t, res.body.portfolio.name);
+      portfolioMsg.innerHTML = "";
+      await showPortfolio(res.body.portfolio);
+    }
+
+    document.getElementById("save-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const wallets = [walletInput.value];
+      const name = nameInput.value;
+      if (!token) {
+        const res = await api("POST", "/api/portfolios", { name, wallets, labels });
+        if (!res.ok) { portfolioMsg.innerHTML = `<p class="error">${esc(res.body.error)}</p>`; return; }
+        setSaved(res.body.token);
+        history.replaceState(null, "", res.body.link);
+        remember(res.body.token, res.body.portfolio.name);
+        showLink(res.body, "Saved. This is your Portfolio Link:");
+        portfolioMsg.innerHTML += showRejected(res.body.rejected);
+        return;
+      }
+      const res = await api("PATCH", "/api/portfolio", { name, wallets, labels });
+      if (!res.ok) { portfolioMsg.innerHTML = `<p class="error">${esc(res.body?.error)}</p>`; return; }
+      remember(token, res.body.portfolio.name);
+      portfolioMsg.innerHTML = `<p>Changes saved.</p>${showRejected(res.body.rejected)}`;
+      await showPortfolio(res.body.portfolio);
+    });
+
+    document.getElementById("new-link").addEventListener("click", async () => {
+      if (!confirm("Make a new link? The current link will stop working everywhere.")) return;
+      const old = token;
+      const res = await api("POST", "/api/portfolio/link");
+      if (!res.ok) { portfolioMsg.innerHTML = `<p class="error">${esc(res.body?.error)}</p>`; return; }
+      setSaved(res.body.token);
+      history.replaceState(null, "", res.body.link);
+      remember(res.body.token, nameInput.value, old);
+      showLink(res.body, "New link made. The old link no longer works. This is your new Portfolio Link:");
+    });
+
+    document.getElementById("delete").addEventListener("click", async () => {
+      if (!confirm("Delete this Portfolio? It will be gone for good, and its link will stop working.")) return;
+      const res = await api("DELETE", "/api/portfolio");
+      if (!res.ok && res.status !== 404) { portfolioMsg.innerHTML = `<p class="error">${esc(res.body?.error)}</p>`; return; }
+      forget(token);
+      setSaved(null);
+      history.replaceState(null, "", "/");
+      nameInput.value = "";
+      portfolioMsg.innerHTML = "<p>Portfolio deleted.</p>";
+    });
+
+    window.addEventListener("hashchange", openFromHash);
+    renderMine();
+    openFromHash();
+
     refreshButton.addEventListener("click", () => lastInput !== null && load(lastInput, { refresh: true }));
     // Skipped while hidden, or while a label is being typed (a re-render would lose it).
     const typingLabel = () => document.activeElement?.classList.contains("label");

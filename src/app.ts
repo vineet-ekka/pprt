@@ -5,6 +5,7 @@ import type { PricedAsset, Venue, VenueResult } from "./venue.js";
 import { assetsOf, combine, sumUsd } from "./combine.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
 import { venueStatus } from "./status.js";
+import type { PortfolioStore, PortfolioWallet } from "./portfolios.js";
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
 export interface AppDeps {
@@ -12,11 +13,15 @@ export interface AppDeps {
   tokens: TokenInfoService;
   clock: Clock;
   venues?: Venue[];
+  portfolios: PortfolioStore;
 }
 
 /** Labels by Wallet address. */
 type Labels = Record<string, string>;
 const MAX_LABEL = 60;
+const MAX_NAME = 80;
+const LINK_WARNING = "Keep this link safe: it is the only way into this Portfolio. If you lose this link, you lose the Portfolio.";
+const linkFor = (token: string) => `/#p=${token}`;
 
 const PAGE = new URL("../public/index.html", import.meta.url);
 
@@ -80,23 +85,35 @@ export function createAppServer(deps: AppDeps) {
     }
   }
 
-  /** Reads and checks the request; returns the checked Wallets, or an error to send as 400. */
-  async function parseRequest(req: IncomingMessage) {
-    let body: unknown;
+  /** Reads the request body as JSON; returns an error to send as 400 if it isn't. */
+  async function readJson(req: IncomingMessage): Promise<{ body: Record<string, unknown> } | { error: string }> {
     try {
-      body = JSON.parse(await readBody(req));
+      const body = JSON.parse(await readBody(req));
+      if (typeof body !== "object" || body === null || Array.isArray(body)) return { error: "Body must be a JSON object" };
+      return { body };
     } catch {
       return { error: "Body must be JSON" };
     }
-    const { wallets, input, labels = {} } = (body ?? {}) as { wallets?: unknown; input?: unknown; labels?: unknown };
-    const raw = typeof input === "string" ? [input] : wallets;
-    if (!Array.isArray(raw) || !raw.every((w) => typeof w === "string"))
-      return { error: "Expected { input: string } or { wallets: string[] }, with optional { labels: { [wallet]: string } }" };
+  }
+
+  /** Checks a labels map, trimming each label and dropping empty ones. */
+  function checkLabels(labels: unknown = {}): { labels: Labels } | { error: string } {
     if (typeof labels !== "object" || labels === null || Array.isArray(labels) || !Object.values(labels).every((l) => typeof l === "string"))
       return { error: "labels must map each Wallet to a text label" };
-    const cleanLabels: Labels = Object.fromEntries(
-      Object.entries(labels as Record<string, string>).map(([w, l]) => [w, l.trim().slice(0, MAX_LABEL)]).filter(([, l]) => l),
-    );
+    return {
+      labels: Object.fromEntries(
+        Object.entries(labels as Record<string, string>).map(([w, l]) => [w, l.trim().slice(0, MAX_LABEL)]).filter(([, l]) => l),
+      ),
+    };
+  }
+
+  /**
+   * Runs the address checks on entered addresses. Labels are moved to the final Wallet address, so a label
+   * typed against a token account follows the Wallet that replaced it.
+   */
+  async function checkWallets(raw: unknown, labels: Labels) {
+    if (!Array.isArray(raw) || !raw.every((w) => typeof w === "string"))
+      return { error: "Expected { input: string } or { wallets: string[] }, with optional { labels: { [wallet]: string } }" };
     const addresses = parseAddresses(raw);
     if (addresses.length === 0) return { error: "Enter at least one Wallet address" };
     const format = checkFormat(addresses);
@@ -104,7 +121,105 @@ export function createAppServer(deps: AppDeps) {
     if (format.valid.length > MAX_WALLETS)
       return { error: `You entered ${format.valid.length} Wallets; at most ${MAX_WALLETS} can be viewed at once.` };
     const checked = await checkAddresses(deps.rpc, format.valid);
-    return { wallets: checked.wallets, rejected: [...format.rejected, ...checked.rejected], labels: cleanLabels };
+    const finalLabels: Labels = {};
+    for (const w of checked.wallets) {
+      const label = labels[w.wallet] ?? (w.entered === undefined ? undefined : labels[w.entered]);
+      if (label) finalLabels[w.wallet] = label;
+    }
+    return { wallets: checked.wallets, rejected: [...format.rejected, ...checked.rejected], labels: finalLabels };
+  }
+
+  /** Reads and checks a view request; returns the checked Wallets, or an error to send as 400. */
+  async function parseRequest(req: IncomingMessage) {
+    const read = await readJson(req);
+    if ("error" in read) return read;
+    const { wallets, input, labels } = read.body;
+    const checkedLabels = checkLabels(labels);
+    if ("error" in checkedLabels) return checkedLabels;
+    return checkWallets(typeof input === "string" ? [input] : wallets, checkedLabels.labels);
+  }
+
+  function checkName(name: unknown): { name: string } | { error: string } {
+    if (typeof name !== "string" || !name.trim()) return { error: "Give the Portfolio a name" };
+    return { name: name.trim().slice(0, MAX_NAME) };
+  }
+
+  /** Checked Wallets as Portfolio Wallets, or an error if none are left. */
+  async function portfolioWallets(raw: unknown, labels: Labels) {
+    const checked = await checkWallets(raw, labels);
+    if ("error" in checked) return checked;
+    if (checked.wallets.length === 0) return { error: "None of these addresses is a Wallet, so there is nothing to save" };
+    const wallets: PortfolioWallet[] = checked.wallets.map(({ wallet }) => ({ wallet, ...(checked.labels[wallet] && { label: checked.labels[wallet] }) }));
+    return { wallets, rejected: checked.rejected };
+  }
+
+  async function createPortfolio(req: IncomingMessage, res: ServerResponse) {
+    const read = await readJson(req);
+    if ("error" in read) return json(res, 400, read);
+    const name = checkName(read.body.name);
+    if ("error" in name) return json(res, 400, name);
+    const labels = checkLabels(read.body.labels);
+    if ("error" in labels) return json(res, 400, labels);
+    const checked = await portfolioWallets(read.body.wallets, labels.labels);
+    if ("error" in checked) return json(res, 400, checked);
+    const portfolio = { name: name.name, wallets: checked.wallets };
+    const token = deps.portfolios.create(portfolio, deps.clock.now());
+    json(res, 201, { token, link: linkFor(token), warning: LINK_WARNING, portfolio, rejected: checked.rejected });
+  }
+
+  /** Changes the name, the Wallets (with address checks) or the labels; anything left out stays as it is. */
+  async function updatePortfolio(req: IncomingMessage, res: ServerResponse, id: string, current: { name: string; wallets: PortfolioWallet[] }) {
+    const read = await readJson(req);
+    if ("error" in read) return json(res, 400, read);
+    const { name: rawName, wallets: rawWallets, labels: rawLabels } = read.body;
+    let name = current.name;
+    if (rawName !== undefined) {
+      const checked = checkName(rawName);
+      if ("error" in checked) return json(res, 400, checked);
+      name = checked.name;
+    }
+    // Labels sent replace those of the Wallets they name; an empty label removes one.
+    if (rawLabels !== undefined && (typeof rawLabels !== "object" || rawLabels === null || Array.isArray(rawLabels)))
+      return json(res, 400, { error: "labels must map each Wallet to a text label" });
+    const sent = (rawLabels ?? {}) as Record<string, unknown>;
+    const labels = checkLabels(sent);
+    if ("error" in labels) return json(res, 400, labels);
+    const merged: Labels = Object.fromEntries(current.wallets.filter((w) => w.label && !(w.wallet in sent)).map((w) => [w.wallet, w.label!]));
+    Object.assign(merged, labels.labels);
+    let wallets: PortfolioWallet[];
+    let rejected: unknown[] = [];
+    if (rawWallets !== undefined) {
+      const checked = await portfolioWallets(rawWallets, merged);
+      if ("error" in checked) return json(res, 400, checked);
+      ({ wallets, rejected } = checked);
+    } else {
+      wallets = current.wallets.map(({ wallet }) => ({ wallet, ...(merged[wallet] && { label: merged[wallet] }) }));
+    }
+    const portfolio = { name, wallets };
+    deps.portfolios.update(id, portfolio);
+    json(res, 200, { portfolio, rejected });
+  }
+
+  /** Routes for one Portfolio, each authorised only by the Portfolio Link token. */
+  async function handlePortfolio(req: IncomingMessage, res: ServerResponse) {
+    const auth = req.headers.authorization;
+    if (!auth?.startsWith("Bearer ")) return json(res, 401, { error: "Send the Portfolio Link token as a bearer credential" });
+    const opened = deps.portfolios.open(auth.slice("Bearer ".length).trim());
+    // A wrong, replaced or deleted link all look the same.
+    if (!opened) return json(res, 404, { error: "No Portfolio for this link. It may have been replaced by a new link, or deleted." });
+    const { id, portfolio } = opened;
+    if (req.method === "GET" && req.url === "/api/portfolio") return json(res, 200, { portfolio });
+    if (req.method === "PATCH" && req.url === "/api/portfolio") return updatePortfolio(req, res, id, portfolio);
+    if (req.method === "POST" && req.url === "/api/portfolio/link") {
+      const token = deps.portfolios.newLink(id);
+      return json(res, 200, { token, link: linkFor(token), warning: LINK_WARNING });
+    }
+    if (req.method === "DELETE" && req.url === "/api/portfolio") {
+      deps.portfolios.delete(id);
+      res.writeHead(204);
+      return res.end();
+    }
+    json(res, 404, { error: "Not found" });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -143,6 +258,8 @@ export function createAppServer(deps: AppDeps) {
       send({ type: "done", combined: combine(done) });
       return res.end();
     }
+    if (req.method === "POST" && req.url === "/api/portfolios") return createPortfolio(req, res);
+    if (req.url === "/api/portfolio" || req.url === "/api/portfolio/link") return handlePortfolio(req, res);
     json(res, 404, { error: "Not found" });
   }
 
