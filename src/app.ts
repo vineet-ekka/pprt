@@ -127,7 +127,7 @@ export function createAppServer(deps: AppDeps) {
   async function readVenue(venue: Venue, wallet: string, tip: Promise<number | null>): Promise<VenueResult> {
     const fetchedAt = deps.clock.now();
     try {
-      const read = await venue.read(wallet, await venue.discover(wallet));
+      const read = await venue.read(wallet);
       return {
         venue: venue.name,
         status: venueStatus({ fetchedAt, now: deps.clock.now(), slot: read.slot, tipSlot: await tip }),

@@ -31,10 +31,8 @@ export interface VenueRead {
 
 export interface Venue {
   name: string;
-  /** Find the Trading Accounts this Wallet has at the Venue. */
-  discover(wallet: string): Promise<TradingAccount[]>;
-  /** Read the contents of those Trading Accounts. */
-  read(wallet: string, accounts: TradingAccount[]): Promise<VenueRead>;
+  /** Find the Trading Accounts this Wallet has at the Venue and read their contents, in one go (ADR-0003). */
+  read(wallet: string): Promise<VenueRead>;
 }
 
 /** The shared result format, per Wallet and Venue. */

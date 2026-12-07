@@ -23,17 +23,10 @@ export function createFakeVenue({
   const find: FakeAccounts = typeof accounts === "function" ? accounts : (wallet) => accounts[wallet] ?? [];
   return {
     name,
-    async discover(wallet) {
-      return find(wallet).map(({ address, kind, id }) => ({ address, kind, id }));
-    },
-    async read(wallet, tradingAccounts) {
+    async read(wallet) {
       onRead?.();
       if (fail) throw fail;
-      const byAddress = new Map(find(wallet).map((a) => [a.address, a]));
-      return {
-        slot,
-        tradingAccounts: tradingAccounts.map((a) => ({ ...a, assets: (byAddress.get(a.address)?.assets ?? []).map((x) => ({ ...x })) })),
-      };
+      return { slot, tradingAccounts: find(wallet).map((a) => ({ ...a, assets: a.assets.map((x) => ({ ...x })) })) };
     },
   };
 }

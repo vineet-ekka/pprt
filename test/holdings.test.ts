@@ -10,8 +10,9 @@ const load = (name: string) =>
 async function readFixture(name: string) {
   const fixture = load(name);
   const venue = createHoldingsVenue({ rpc: fixtureRpc(fixture.calls) });
-  const accounts = await venue.discover(fixture.wallet);
-  return { fixture, accounts, result: await venue.read(fixture.wallet, accounts) };
+  const result = await venue.read(fixture.wallet);
+  const accounts = result.tradingAccounts.map(({ address, kind, id }) => ({ address, kind, id }));
+  return { fixture, accounts, result };
 }
 
 describe("Holdings Venue (recorded mainnet)", () => {
@@ -52,6 +53,15 @@ describe("Holdings Venue (recorded mainnet)", () => {
       // The whole balance of the stake account, rent reserve included: it all comes back on withdrawal.
       assets: [{ symbol: "SOL", name: "Solana", mint: SOL_MINT, amount: "1", decimals: 9 }],
     });
+  });
+
+  it("looks up stake accounts once per read", async () => {
+    const fixture = load("stake");
+    const rpc = fixtureRpc(fixture.calls);
+    const methods: string[] = [];
+    const venue = createHoldingsVenue({ rpc: { call: (method, params) => (methods.push(method), rpc.call(method, params)) } });
+    await venue.read(fixture.wallet);
+    expect(methods.filter((m) => m === "getProgramAccounts")).toHaveLength(1);
   });
 
   it("a Wallet with no stake has only the Wallet Trading Account", async () => {

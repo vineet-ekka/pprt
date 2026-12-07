@@ -7,7 +7,7 @@
 The tracker starts with Drift and will add Jupiter Perps, Zeta and other Solana exchanges, each through its own adapter. The hardest part is matching each exchange's own maths for margin, liquidation price and P&L, and keeping up as exchanges change.
 
 ## Decision
-Use TypeScript on Node throughout, with one adapter per exchange behind a shared interface (`discover`, `read`; originally sketched as `discover`, `fetch`, `health`; see ADR-0002 for why the Venue Status is not part of it).
+Use TypeScript on Node throughout, with one adapter per exchange behind a shared interface (`discover`, `read`; originally sketched as `discover`, `fetch`, `health`; see ADR-0002 for why the Venue Status is not part of it, and ADR-0003 for why it is now a single `read`).
 
 ## Options considered
 | | TypeScript | Python | Rust |

@@ -9,7 +9,7 @@ const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 describe.skipIf(!process.env.LIVE)("live mainnet", () => {
   it("reads SOL for a known Wallet", async () => {
     const venue = createHoldingsVenue({ rpc: createHttpRpc(process.env.RPC_URL ?? "https://api.mainnet-beta.solana.com") });
-    const read = await venue.read(WALLET, await venue.discover(WALLET));
+    const read = await venue.read(WALLET);
     expect(read.slot).toBeGreaterThan(0);
     expect(read.tradingAccounts[0]!.assets[0]!.symbol).toBe("SOL");
   }, 20_000);

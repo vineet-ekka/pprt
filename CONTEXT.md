@@ -38,6 +38,10 @@ _Avoid_: balances, spot, wallet venue
 An account a Venue keeps for a Wallet, identified however that Venue identifies it (for example "subaccount 2").
 _Avoid_: subaccount, account (on its own), user account
 
+**Stake account**:
+A native stake account whose withdraw authority is the Wallet. Holdings shows each one as its own Trading Account, valued at its whole balance.
+_Avoid_: staking position, delegation
+
 **Venue Status**:
 Whether a Venue's data is current: green (fresh and the RPC is near the chain tip), yellow (stale or the RPC is lagging), or red (the last fetch failed).
 _Avoid_: health, connection state

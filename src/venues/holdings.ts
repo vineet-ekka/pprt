@@ -40,22 +40,13 @@ export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
 
   return {
     name: "holdings",
-    async discover(wallet) {
-      const stake = await stakeAccounts(wallet);
-      return [
-        { address: wallet, kind: "wallet", id: "Wallet" },
-        ...stake.value.map(({ pubkey }) => ({ address: pubkey, kind: "stake", id: `Stake account ${pubkey.slice(0, 4)}…${pubkey.slice(-4)}` })),
-      ];
-    },
-    async read(wallet, tradingAccounts) {
+    async read(wallet) {
       const [balance, classic, token2022, stake] = await Promise.all([
         rpc.call<{ context: { slot: number }; value: number }>("getBalance", [wallet, { commitment: "confirmed" }]),
         tokenAccounts(wallet, TOKEN_PROGRAM),
         tokenAccounts(wallet, TOKEN_2022_PROGRAM),
         stakeAccounts(wallet),
       ]);
-      // The whole balance counts, rent reserve included: it all comes back to the Wallet on withdrawal.
-      const stakeLamports = new Map(stake.value.map(({ pubkey, account }) => [pubkey, account.lamports]));
 
       // A Wallet can hold one mint in several token accounts; add them up per mint.
       const amountByMint = new Map<string, { raw: bigint; decimals: number }>();
@@ -67,18 +58,26 @@ export function createHoldingsVenue({ rpc }: { rpc: SolanaRpc }): Venue {
         amountByMint.set(mint, { raw: (sofar?.raw ?? 0n) + raw, decimals: tokenAmount.decimals });
       }
 
-      const assets: Asset[] = [
-        solAsset(balance.value),
-        ...[...amountByMint].map(([mint, { raw, decimals }]) => ({ symbol: null, name: null, mint, amount: formatUnits(raw, decimals), decimals })),
-      ];
       return {
         slot: Math.min(balance.context.slot, classic.context.slot, token2022.context.slot, stake.context.slot),
-        tradingAccounts: tradingAccounts.map((a) => {
-          if (a.kind !== "stake") return { ...a, assets: assets.map((asset) => ({ ...asset })) };
-          // A stake account closed since discovery holds nothing.
-          const lamports = stakeLamports.get(a.address) ?? 0;
-          return { ...a, assets: lamports ? [solAsset(lamports)] : [] };
-        }),
+        tradingAccounts: [
+          {
+            address: wallet,
+            kind: "wallet",
+            id: "Wallet",
+            assets: [
+              solAsset(balance.value),
+              ...[...amountByMint].map(([mint, { raw, decimals }]) => ({ symbol: null, name: null, mint, amount: formatUnits(raw, decimals), decimals })),
+            ],
+          },
+          // The whole balance counts, rent reserve included: it all comes back to the Wallet on withdrawal.
+          ...stake.value.map(({ pubkey, account }) => ({
+            address: pubkey,
+            kind: "stake",
+            id: `Stake account ${pubkey.slice(0, 4)}…${pubkey.slice(-4)}`,
+            assets: [solAsset(account.lamports)],
+          })),
+        ],
       };
     },
   };
