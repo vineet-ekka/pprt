@@ -1,0 +1,26 @@
+{
+  "wallet": "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+  "recordedAt": "2026-12-07T15:54:55.600Z",
+  "calls": [
+    {
+      "method": "getBalance",
+      "params": [
+        "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+        {
+          "commitment": "confirmed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "apiVersion": "4.5.0-rc.1",
+            "slot": 478645029
+          },
+          "value": 39869364
+        },
+        "id": 1
+      }
+    }
+  ]
+}

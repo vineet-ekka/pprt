@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solana Portfolio</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    input { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
+    button { margin-top: .5rem; padding: .5rem 1rem; font: inherit; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    td, th { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid #ddd; }
+    .error { color: #b00; }
+  </style>
+</head>
+<body>
+  <h1>Solana Portfolio</h1>
+  <form id="form">
+    <label for="wallet">Wallet address</label>
+    <input id="wallet" name="wallet" required autocomplete="off" />
+    <button type="submit">Show</button>
+  </form>
+  <div id="out" aria-live="polite"></div>
+  <script>
+    const out = document.getElementById("out");
+    const usd = (v) => typeof v === "number" ? v.toLocaleString(undefined, { style: "currency", currency: "USD" }) : "unpriced";
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      out.textContent = "Loading…";
+      const res = await fetch("/api/view", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ wallets: [document.getElementById("wallet").value.trim()] }),
+      });
+      const body = await res.json();
+      if (!res.ok) { out.innerHTML = `<p class="error">${esc(body.error)}</p>`; return; }
+      out.innerHTML = body.wallets.map((w) => {
+        const rows = w.venues.flatMap((v) => v.status === "red"
+          ? [`<tr><td colspan="3" class="error">${esc(v.venue)}: unavailable</td></tr>`]
+          : v.tradingAccounts.flatMap((a) => a.assets.map((x) =>
+              `<tr><td>${esc(x.symbol)}</td><td>${esc(x.amount)}</td><td>${usd(x.usdValue)}</td></tr>`)));
+        return `<h2>${esc(w.wallet)}</h2><table><tr><th>Asset</th><th>Amount</th><th>Value</th></tr>${rows.join("")}</table>
+          <p><strong>Total: ${usd(w.totalUsd)}</strong></p>`;
+      }).join("");
+    });
+  </script>
+</body>
+</html>

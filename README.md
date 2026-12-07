@@ -1,15 +1,26 @@
-# Drift portfolio prototype
+# Solana portfolio prototype
 
-Paste one or more Solana wallet addresses and see their Drift subaccounts and perpetual positions, without connecting a wallet.
-
-First exchange for a Solana multi-wallet portfolio tracker. See `docs/adr/` for decisions and `.scratch/drift-prototype/` for the spec and tickets.
+Paste one or more Solana Wallet addresses and see what they hold across supported Venues, without connecting a wallet. Spec and tickets: `.scratch/wallet-portfolios/`. Glossary: `CONTEXT.md`. Decisions: `docs/adr/`.
 
 ## Setup
 
+Requires Node 22 or later.
+
 ```bash
-cp .env.example .env
 npm install
-npm run dev
+RPC_URL=https://api.mainnet-beta.solana.com npm run dev
 ```
 
-Requires Node 22 or later.
+Then open http://localhost:3000. `RPC_URL` picks the Solana RPC (defaults to the public mainnet one); `PORT` picks the port.
+
+**Cloud sandbox:** outbound traffic goes through a proxy, and Node's `fetch` ignores it unless you set `NODE_USE_ENV_PROXY=1`:
+
+```bash
+NODE_USE_ENV_PROXY=1 npm run dev
+```
+
+## Tests
+
+- `npm test`: API tests (fake RPC, prices and clock) and Venue tests (recorded mainnet responses in `test/fixtures/`).
+- Optional live check against mainnet: `LIVE=1 NODE_USE_ENV_PROXY=1 npx vitest run test/live.test.ts`
+- `npm run typecheck`
