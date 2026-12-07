@@ -77,8 +77,12 @@ export function openPortfolioStore(path: string): PortfolioStore {
   `);
   // Databases made before background refresh lack these columns.
   const columns = (db.prepare("PRAGMA table_info(portfolios)").all() as { name: string }[]).map((c) => c.name);
+  // Their last open is unknown, so they count as opened now and get the full 30 days before pausing.
   for (const col of ["opened_at", "changed_at"])
-    if (!columns.includes(col)) db.exec(`ALTER TABLE portfolios ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+    if (!columns.includes(col)) {
+      db.exec(`ALTER TABLE portfolios ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+      if (col === "opened_at") db.prepare("UPDATE portfolios SET opened_at = ?").run(Date.now());
+    }
 
   function readWallets(id: string): PortfolioWallet[] {
     const rows = db.prepare("SELECT wallet, label FROM portfolio_wallets WHERE portfolio_id = ? ORDER BY sort_order").all(id) as {
