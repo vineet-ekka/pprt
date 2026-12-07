@@ -11,3 +11,5 @@
 - [x] Snapshots older than 7 days are reduced to hourly
 - [x] Snapshots older than 1 year are deleted
 - [x] API-level tests check reduction and expiry by moving the fake clock
+
+**Note:** a Portfolio's latest Snapshot is kept even past 1 year, so a long-unopened Portfolio still opens instantly (story 40).

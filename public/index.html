@@ -197,6 +197,7 @@
         if (view?.snapshotAt !== undefined) { delete view.snapshotAt; render(); }
         loading = false;
         refreshButton.disabled = lastInput === null;
+        if (token) loadHistory(); // a refresh may have added a Snapshot
       }
     }
 
@@ -213,6 +214,7 @@
     const portfolioMsg = document.getElementById("portfolio-msg");
     const walletInput = document.getElementById("wallet");
     const mineNav = document.getElementById("mine");
+    const historyBox = document.getElementById("history");
     let token = null; // the open Portfolio's link token, or null
 
     /** "My Portfolios": Portfolios created or opened in this browser, kept only in local storage. */
@@ -248,6 +250,7 @@
       token = t;
       saveButton.textContent = t ? "Save changes" : "Save as Portfolio";
       savedActions.hidden = !t;
+      if (!t) historyBox.hidden = true;
     }
 
     async function api(method, path, body) {
@@ -284,7 +287,7 @@
 
     async function openFromHash() {
       const t = new URLSearchParams(location.hash.slice(1)).get("p");
-      if (!t) { setSaved(null); portfolioMsg.innerHTML = ""; historyBox.hidden = true; return; }
+      if (!t) { setSaved(null); portfolioMsg.innerHTML = ""; return; }
       setSaved(t);
       const res = await api("GET", "/api/portfolio");
       if (!res.ok) {
@@ -296,7 +299,6 @@
       }
       remember(t, res.body.portfolio.name);
       portfolioMsg.innerHTML = "";
-      loadHistory();
       await showPortfolio(res.body.portfolio, res.body.snapshot);
     }
 
@@ -338,14 +340,12 @@
       if (!res.ok && res.status !== 404) { portfolioMsg.innerHTML = `<p class="error">${esc(res.body?.error)}</p>`; return; }
       forget(token);
       setSaved(null);
-      historyBox.hidden = true;
       history.replaceState(null, "", "/");
       nameInput.value = "";
       portfolioMsg.innerHTML = "<p>Portfolio deleted.</p>";
     });
 
     // ---- Value history: one line per series, from GET /api/portfolio/history. ----
-    const historyBox = document.getElementById("history");
     const historyBy = document.getElementById("history-by");
     const historyChart = document.getElementById("history-chart");
     const COLORS = ["#2a6fdb", "#d9822b", "#2a9d5c", "#c23b3b", "#7d4fc4", "#8a6d3b", "#d4489a", "#4a8c8c"];
