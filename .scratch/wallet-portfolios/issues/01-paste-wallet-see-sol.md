@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Pasting a valid Wallet shows its SOL amount and USD value
-- [ ] The Venue interface exists (discover Trading Accounts, read them into the shared result format, report Venue Status), and Holdings implements it for SOL
-- [ ] The Solana RPC, the price service and the clock sit behind interfaces, with fakes used by tests
-- [ ] An API-level test (seam 1) covers the Wallet-to-SOL path using the fakes
-- [ ] A Venue-level test (seam 2) reads SOL from a recorded mainnet RPC response
-- [ ] An optional live check, run only on demand, reads a known Wallet from mainnet
-- [ ] `RPC_URL` configures the RPC; the README notes `NODE_USE_ENV_PROXY=1` for the cloud sandbox
+- [x] Pasting a valid Wallet shows its SOL amount and USD value
+- [x] The Venue interface exists (discover Trading Accounts, read them into the shared result format, report Venue Status), and Holdings implements it for SOL
+- [x] The Solana RPC, the price service and the clock sit behind interfaces, with fakes used by tests
+- [x] An API-level test (seam 1) covers the Wallet-to-SOL path using the fakes
+- [x] A Venue-level test (seam 2) reads SOL from a recorded mainnet RPC response
+- [x] An optional live check, run only on demand, reads a known Wallet from mainnet
+- [x] `RPC_URL` configures the RPC; the README notes `NODE_USE_ENV_PROXY=1` for the cloud sandbox
