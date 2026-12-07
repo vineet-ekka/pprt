@@ -80,7 +80,7 @@ The first Venue is Holdings: a Wallet's SOL, tokens and native stake. Perpetuals
 - **Venue interface:** every Venue implements the same small interface:
   - discover the Trading Accounts for a Wallet;
   - read their contents into the shared result format;
-  - report its own Venue Status.
+  - report the slot it read at; the app works out the Venue Status from that slot, the fetch time and the chain tip, so every Venue follows the same rules.
   
   Holdings is the first Venue. A fake Venue exists for tests. Perpetuals Venues are added in spec 1.2 without changing anything else.
 - **Shared result format:** for each Wallet and Venue, the result carries its Trading Accounts, the assets in them (amount, USD value or "unpriced"), the Venue Status, the slot read and the fetch time. The combined view is built only from this format.
@@ -99,7 +99,7 @@ The first Venue is Holdings: a Wallet's SOL, tokens and native stake. Perpetuals
   At most 20 Wallets per request or Portfolio.
 - **Venue Status rules:**
   - Green: fetched under 60 seconds ago and the RPC is within about 150 slots of the chain tip.
-  - Yellow: older than that, or RPC lag.
+  - Yellow: older than that, or RPC lag (including when the chain tip can't be read).
   - Red: the last fetch failed.
 - **Portfolio Link:** a long random secret in the link. It's stored hashed, so a leaked database doesn't reveal working links. Making a new link replaces the stored hash. There is no sign-in, and Wallet ownership is never checked.
 - **"My Portfolios":** kept only in the browser's local storage.

@@ -4,12 +4,12 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each Venue shows "updated X ago"
-- [ ] Green: fetched under 60 seconds ago and the RPC within about 150 slots of the chain tip
-- [ ] Yellow: older than that, or RPC lag
-- [ ] Red: the last fetch failed, while other Venues still show their data
-- [ ] A refresh button reloads the data
-- [ ] The open page refreshes automatically every 30 seconds
-- [ ] API-level tests cover each colour, using the fake clock and a failing fake Venue
+- [x] Each Venue shows "updated X ago"
+- [x] Green: fetched under 60 seconds ago and the RPC within about 150 slots of the chain tip
+- [x] Yellow: older than that, or RPC lag
+- [x] Red: the last fetch failed, while other Venues still show their data
+- [x] A refresh button reloads the data
+- [x] The open page refreshes automatically every 30 seconds
+- [x] API-level tests cover each colour, using the fake clock and a failing fake Venue

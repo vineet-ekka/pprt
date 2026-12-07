@@ -57,7 +57,10 @@
     const STATUS_TEXT = { green: "fresh", yellow: "stale or RPC behind", red: "failed to load" };
     const venueBadge = (v) =>
       `<span class="status ${statusNow(v)}" data-fetched="${v.fetchedAt}" data-status="${v.status}" role="img" aria-label="${STATUS_TEXT[statusNow(v)]}" title="${STATUS_TEXT[statusNow(v)]}"></span>`;
-    const updated = (v) => `<span class="ago" data-fetched="${v.fetchedAt}">updated ${ago(Date.now() - v.fetchedAt)}</span>`;
+    const updated = (v) => {
+      const word = v.status === "red" ? "failed" : "updated";
+      return `<span class="ago" data-fetched="${v.fetchedAt}" data-word="${word}">${word} ${ago(Date.now() - v.fetchedAt)}</span>`;
+    };
 
     /** Priced assets (small ones hidden unless asked), a hidden count, and unpriced assets listed apart. */
     function assetTables(assets) {
@@ -126,7 +129,11 @@
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ input, labels }),
         });
-        if (!res.ok) { out.innerHTML = `<p class="error">${esc((await res.json()).error)}</p>`; view = null; return; }
+        if (!res.ok) {
+          const error = (await res.json()).error;
+          if (refresh && view) throw new Error(error); // keep the last data showing
+          out.innerHTML = `<p class="error">${esc(error)}</p>`; view = null; return;
+        }
         lastInput = input;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
@@ -147,13 +154,13 @@
             }
             else if (msg.type === "wallet") view.wallets[msg.wallet.wallet] = msg.wallet;
             else if (msg.type === "done") view.combined = msg.combined;
-            else if (msg.type === "error") { out.innerHTML = `<p class="error">Loading failed: ${esc(msg.error)}</p>`; view = null; return; }
+            else if (msg.type === "error") throw new Error(msg.error);
             render();
           }
         }
       } catch (err) {
         // A failed refresh leaves the last data showing; its age and colour tell the visitor it is getting old.
-        if (!refresh || !view) out.innerHTML = `<p class="error">Loading failed: ${esc(err.message)}</p>`;
+        if (!refresh || !view) { view = null; out.innerHTML = `<p class="error">Loading failed: ${esc(err.message)}</p>`; }
       } finally {
         loading = false;
         refreshButton.disabled = lastInput === null;
@@ -171,7 +178,7 @@
     setInterval(() => lastInput !== null && !document.hidden && !typingLabel() && load(lastInput, { refresh: true }), REFRESH_MS);
     // Keep "updated X ago" and the colours current without re-rendering (which would disturb a label being typed).
     setInterval(() => {
-      for (const el of out.querySelectorAll(".ago")) el.textContent = `updated ${ago(Date.now() - Number(el.dataset.fetched))}`;
+      for (const el of out.querySelectorAll(".ago")) el.textContent = `${el.dataset.word} ${ago(Date.now() - Number(el.dataset.fetched))}`;
       for (const el of out.querySelectorAll(".status")) {
         const now = statusNow({ status: el.dataset.status, fetchedAt: Number(el.dataset.fetched) });
         el.className = `status ${now}`;
