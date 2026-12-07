@@ -1,56 +1,79 @@
-# Drift Portfolio
+# Solana Portfolio
 
-A read-only view of Drift perpetuals activity across one or more Solana wallets, without connecting a wallet.
+A read-only view of what one or more Solana wallets hold across Venues, without connecting a wallet.
 
 ## Ownership
 
 **Wallet**:
-A Solana address that owns Subaccounts; the address a user enters. Called the "authority" by Drift.
+A Solana address that owns Holdings and Trading Accounts; the address a user enters. Some Venues call it the "authority".
 _Avoid_: account, authority, address (on its own)
 
-**Subaccount**:
-One numbered Drift trading account owned by a Wallet.
-_Avoid_: account, user account, trading account
-
 **Portfolio**:
-The set of Wallets viewed together.
+A named set of Wallets viewed together. Anyone holding its Portfolio Link can see and change it.
 _Avoid_: group, bundle
 
-**Delegate**:
-A Wallet permitted to trade another Wallet's Subaccount without owning it. Delegated Subaccounts are not part of the delegate's Portfolio.
+**Portfolio Wallet**:
+A Wallet's place in a Portfolio, carrying its label there. The same Wallet can appear in several Portfolios with different labels.
+_Avoid_: member, entry
+
+**Portfolio Link**:
+The secret link that gives access to one Portfolio. There is no sign-in and no Wallet connection; whoever holds the link has access.
+_Avoid_: share link, login, account
+
+**Watched Wallet**:
+Any Wallet in a Portfolio. Ownership is never checked, so a Portfolio may hold Wallets that belong to someone else.
+_Avoid_: my wallet, connected wallet
+
+## Venues
+
+**Venue**:
+Any source the app reads a Wallet's positions from: an exchange, a lending protocol, or the Wallet itself.
+_Avoid_: exchange, protocol, platform (as general terms)
+
+**Holdings**:
+The Venue made up of what a Wallet holds directly: SOL, tokens and native stake.
+_Avoid_: balances, spot, wallet venue
+
+**Trading Account**:
+An account a Venue keeps for a Wallet, identified however that Venue identifies it (for example "subaccount 2").
+_Avoid_: subaccount, account (on its own), user account
+
+**Venue Status**:
+Whether a Venue's data is current: green (fresh and the RPC is near the chain tip), yellow (stale or the RPC is lagging), or red (the last fetch failed).
+_Avoid_: health, connection state
 
 ## Money
 
 **Collateral**:
-The deposits and borrows held in a Subaccount, each valued in USD.
+The deposits and borrows held in a Trading Account, each valued in USD.
 _Avoid_: balance, margin
 
 **Equity**:
-The total USD value of a Subaccount: Collateral plus unrealised P&L.
+The total USD value of a Trading Account: Collateral plus unrealised P&L.
 _Avoid_: account value, net worth
 
 **Settled P&L**:
-Profit or loss that Drift has already moved into Collateral. Not the same as full realised P&L.
+Profit or loss a Venue has already moved into Collateral. Not the same as full realised P&L.
 _Avoid_: realised P&L
 
 **Oracle Price**:
-The price Drift uses for margin and liquidation; the only source of USD values. USDC is valued at exactly $1.
+The price a perpetuals Venue uses for margin and liquidation; the USD source for that Venue's values.
 _Avoid_: market price, spot price
 
 ## Positions
 
 **Position**:
-A Subaccount's open exposure in one perpetual market, long or short.
+A Trading Account's open exposure in one perpetual market, long or short.
 
 **Net Position**:
 The sum of all Positions in one market across a Portfolio, with longs positive and shorts negative.
 _Avoid_: combined position, aggregate
 
 **Open Order**:
-An unfilled Drift order in a Subaccount: limit, market or trigger (stop-loss or take-profit).
+An unfilled order in a Trading Account: limit, market or trigger (stop-loss or take-profit).
 
-## Freshness
+## Monitoring
 
-**Venue Status**:
-Whether Drift data is current: green (fresh and the RPC is near the chain tip), yellow (stale or the RPC is lagging), or red (the last fetch failed).
-_Avoid_: health, connection state
+**Snapshot**:
+A record of a Portfolio's values at one moment, kept so the Portfolio can be shown instantly and its history charted.
+_Avoid_: cache, backup
