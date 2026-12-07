@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { createAppServer, type AppDeps } from "../../src/app.js";
 import type { Clock, PriceService, SolanaRpc } from "../../src/ports.js";
+import { TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "../../src/venues/holdings.js";
 
 /** Fake RPC: each method returns a fixed result, or throws if given an Error. */
 export function fakeRpc(results: Record<string, unknown>): SolanaRpc {
@@ -28,8 +29,48 @@ export function fixtureRpc(
   };
 }
 
-export function fakePrices(prices: Record<string, number>): PriceService {
-  return { async getUsdPrices(mints) { return Object.fromEntries(mints.filter((m) => m in prices).map((m) => [m, prices[m]!])); } };
+/** Fake RPC for one Wallet: SOL balance plus token accounts, in the RPC's jsonParsed shape. */
+export function walletRpc({
+  slot = 1,
+  lamports,
+  tokens = [],
+}: {
+  slot?: number;
+  lamports: number;
+  tokens?: { mint: string; amount: string; decimals: number; program?: "token" | "token-2022" }[];
+}): SolanaRpc {
+  const programIds = { token: TOKEN_PROGRAM, "token-2022": TOKEN_2022_PROGRAM };
+  return {
+    async call(method, params) {
+      if (method === "getBalance") return { context: { slot }, value: lamports } as never;
+      if (method === "getTokenAccountsByOwner") {
+        const programId = (params[1] as { programId: string }).programId;
+        const value = tokens
+          .filter((t) => programIds[t.program ?? "token"] === programId)
+          .map((t, i) => ({
+            pubkey: `fake-token-account-${i}`,
+            account: {
+              owner: programId,
+              data: { parsed: { info: { mint: t.mint, tokenAmount: { amount: t.amount, decimals: t.decimals } } } },
+            },
+          }));
+        return { context: { slot }, value } as never;
+      }
+      throw new Error(`walletRpc: unexpected ${method}`);
+    },
+  };
+}
+
+/** Fake prices; `calls` records the mints asked for in each request. */
+export function fakePrices(prices: Record<string, number>): PriceService & { calls: string[][] } {
+  const calls: string[][] = [];
+  return {
+    calls,
+    async getUsdPrices(mints) {
+      calls.push(mints);
+      return Object.fromEntries(mints.filter((m) => m in prices).map((m) => [m, prices[m]!]));
+    },
+  };
 }
 
 export function fakeClock(ms: number): Clock {

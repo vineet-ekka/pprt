@@ -8,7 +8,8 @@ export interface TradingAccount {
 }
 
 export interface Asset {
-  symbol: string;
+  /** Known for SOL; null for tokens until token names are looked up. */
+  symbol: string | null;
   mint: string;
   /** Decimal string, exact (no float rounding). */
   amount: string;

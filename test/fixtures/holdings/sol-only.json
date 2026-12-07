@@ -1,11 +1,11 @@
 {
-  "wallet": "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
-  "recordedAt": "2026-12-07T15:54:55.600Z",
+  "wallet": "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4",
+  "recordedAt": "2026-12-07T16:07:53.775Z",
   "calls": [
     {
       "method": "getBalance",
       "params": [
-        "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+        "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4",
         {
           "commitment": "confirmed"
         }
@@ -15,9 +15,57 @@
         "result": {
           "context": {
             "apiVersion": "4.5.0-rc.1",
-            "slot": 478645029
+            "slot": 478648672
           },
-          "value": 39869364
+          "value": 990721984
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getTokenAccountsByOwner",
+      "params": [
+        "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4",
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "encoding": "jsonParsed",
+          "commitment": "confirmed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "slot": 478648672,
+            "apiVersion": "4.4.2"
+          },
+          "value": []
+        },
+        "id": 1
+      }
+    },
+    {
+      "method": "getTokenAccountsByOwner",
+      "params": [
+        "FWYdkG9FeeVWRjfKVi2n65BF74wy5CBo8v3tYqQjakf4",
+        {
+          "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "encoding": "jsonParsed",
+          "commitment": "confirmed"
+        }
+      ],
+      "response": {
+        "jsonrpc": "2.0",
+        "result": {
+          "context": {
+            "slot": 478648672,
+            "apiVersion": "4.4.2"
+          },
+          "value": []
         },
         "id": 1
       }

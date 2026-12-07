@@ -1,24 +1,40 @@
-// Seam 2: the Holdings Venue against a recorded mainnet RPC response.
+// Seam 2: the Holdings Venue against recorded mainnet RPC responses.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createHoldingsVenue, SOL_MINT } from "../src/venues/holdings.js";
 import { fixtureRpc } from "./support/fakes.js";
 
-const fixture = JSON.parse(
-  readFileSync(new URL("./fixtures/holdings/sol-only.json", import.meta.url), "utf8"),
-);
+const load = (name: string) =>
+  JSON.parse(readFileSync(new URL(`./fixtures/holdings/${name}.json`, import.meta.url), "utf8"));
+
+async function readFixture(name: string) {
+  const fixture = load(name);
+  const venue = createHoldingsVenue({ rpc: fixtureRpc(fixture.calls) });
+  const accounts = await venue.discover(fixture.wallet);
+  return { fixture, accounts, result: await venue.read(fixture.wallet, accounts) };
+}
 
 describe("Holdings Venue (recorded mainnet)", () => {
-  it("reads the SOL balance of a Wallet with SOL only", async () => {
-    const venue = createHoldingsVenue({ rpc: fixtureRpc(fixture.calls) });
-
-    const accounts = await venue.discover(fixture.wallet);
+  it("reads a Wallet with SOL only", async () => {
+    const { fixture, accounts, result } = await readFixture("sol-only");
     expect(accounts).toEqual([{ address: fixture.wallet, kind: "wallet" }]);
-
-    const read = await venue.read(fixture.wallet, accounts);
-    expect(read.slot).toBe(478645029);
-    expect(read.tradingAccounts[0]!.assets).toEqual([
-      { symbol: "SOL", mint: SOL_MINT, amount: "0.039869364", decimals: 9 },
+    expect(result.slot).toBe(478648672);
+    expect(result.tradingAccounts[0]!.assets).toEqual([
+      { symbol: "SOL", mint: SOL_MINT, amount: "0.990721984", decimals: 9 },
     ]);
+  });
+
+  it("reads classic and Token-2022 tokens, skipping empty token accounts", async () => {
+    const { result } = await readFixture("tokens");
+    const assets = result.tradingAccounts[0]!.assets;
+    expect(assets[0]).toEqual({ symbol: "SOL", mint: SOL_MINT, amount: "5.886621463", decimals: 9 });
+    // Classic token program.
+    expect(assets).toContainEqual({ symbol: null, mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", amount: "1", decimals: 5 });
+    expect(assets).toContainEqual({ symbol: null, mint: "2jUSPvEuxSxJ6nGpUHyXVAcNxyhugPC1iBeNjhTXzAUy", amount: "0.02298112", decimals: 8 });
+    // Token-2022.
+    expect(assets).toContainEqual({ symbol: null, mint: "9qq4VMFiMG8FGYjJVktzLvUWmRKNE3psq8kpo138pump", amount: "10000", decimals: 6 });
+    // 10 classic + 4 non-empty Token-2022 accounts, plus SOL.
+    expect(assets).toHaveLength(15);
+    expect(assets.some((a) => a.amount === "0")).toBe(false);
   });
 });

@@ -17,20 +17,18 @@ const PAGE = new URL("../public/index.html", import.meta.url);
 export function createAppServer(deps: AppDeps) {
   const venues = deps.venues ?? [createHoldingsVenue({ rpc: deps.rpc })];
 
-  async function viewWallet(wallet: string) {
-    const results = await Promise.all(venues.map((v) => readVenue(v, wallet)));
-    const mints = [...new Set(results.flatMap((r) => r.tradingAccounts.flatMap((a) => a.assets.map((x) => x.mint))))];
-    const prices = await deps.prices.getUsdPrices(mints);
-    // Unpriced assets never count; with nothing priced the total is unknown (null), not $0.
-    let totalUsd: number | null = null;
-    for (const r of results)
-      for (const a of r.tradingAccounts)
-        for (const asset of a.assets) {
-          const p = prices[asset.mint];
-          asset.usdValue = p === undefined ? "unpriced" : Number(asset.amount) * p;
-          if (typeof asset.usdValue === "number") totalUsd = (totalUsd ?? 0) + asset.usdValue;
-        }
-    return { wallet, venues: results, totalUsd };
+  /** One refresh: read every Wallet at every Venue, then take all prices together so totals are consistent. */
+  async function viewWallets(wallets: string[]) {
+    const read = await Promise.all(
+      wallets.map(async (wallet) => ({ wallet, venues: await Promise.all(venues.map((v) => readVenue(v, wallet))) })),
+    );
+    const assets = read.flatMap((w) => w.venues.flatMap((v) => v.tradingAccounts.flatMap((a) => a.assets)));
+    const prices = await deps.prices.getUsdPrices([...new Set(assets.map((asset) => asset.mint))]);
+    for (const asset of assets) {
+      const price = prices[asset.mint];
+      asset.usdValue = price === undefined ? "unpriced" : Number(asset.amount) * price;
+    }
+    return read.map((w) => ({ ...w, totalUsd: totalOf(w.venues) }));
   }
 
   async function readVenue(venue: Venue, wallet: string): Promise<VenueResult> {
@@ -69,7 +67,7 @@ export function createAppServer(deps: AppDeps) {
         return json(res, 400, { error: "Expected { wallets: string[] }" });
       const bad = wallets.filter((w) => !isBase58Address(w.trim()));
       if (bad.length) return json(res, 400, { error: "Not a valid Solana address", invalid: bad });
-      return json(res, 200, { wallets: await Promise.all(wallets.map((w) => viewWallet(w.trim()))) });
+      return json(res, 200, { wallets: await viewWallets(wallets.map((w) => w.trim())) });
     }
     json(res, 404, { error: "Not found" });
   }
@@ -77,6 +75,15 @@ export function createAppServer(deps: AppDeps) {
   return createServer((req, res) => {
     handle(req, res).catch((err) => json(res, 500, { error: String(err?.message ?? err) }));
   });
+}
+
+/** Sum of priced assets. Unpriced assets never count; with nothing priced the total is unknown (null), not $0. */
+function totalOf(venueResults: VenueResult[]): number | null {
+  let total: number | null = null;
+  for (const v of venueResults)
+    for (const account of v.tradingAccounts)
+      for (const asset of account.assets) if (typeof asset.usdValue === "number") total = (total ?? 0) + asset.usdValue;
+  return total;
 }
 
 function json(res: ServerResponse, status: number, body: unknown) {
