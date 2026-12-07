@@ -21,10 +21,15 @@ const rpc = createHttpRpc(rpcUrl);
 // FAKE_VENUE=1 adds a made-up Venue with Trading Accounts, to see several Venues on the page.
 const venues = [createHoldingsVenue({ rpc }), ...(process.env.FAKE_VENUE === "1" ? [createFakeVenue({ accounts: demoAccounts })] : [])];
 
-createAppServer({
+const app = createAppServer({
   rpc,
   venues,
   tokens: createJupiterTokens({ apiKey: process.env.JUPITER_API_KEY }),
   clock: { now: () => Date.now() },
   portfolios: openPortfolioStore(dbPath),
-}).listen(port, () => console.log(`Listening on http://localhost:${port}`));
+});
+app.listen(port, () => console.log(`Listening on http://localhost:${port}`));
+// Background refresh: each run takes Snapshots of the saved Portfolios that are due (every 5 minutes each).
+const runRefresh = () => app.refreshDue().catch((err) => console.error("Background refresh failed:", err));
+runRefresh();
+setInterval(runRefresh, 30_000);

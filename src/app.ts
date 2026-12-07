@@ -4,8 +4,8 @@ import type { Clock, SolanaRpc, TokenInfo, TokenInfoService } from "./ports.js";
 import type { PricedAsset, Venue, VenueResult } from "./venue.js";
 import { assetsOf, combine, sumUsd } from "./combine.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
-import { venueStatus } from "./status.js";
-import type { Portfolio, PortfolioStore, PortfolioWallet } from "./portfolios.js";
+import { FRESH_MS, agedStatus, venueStatus } from "./status.js";
+import type { Portfolio, PortfolioStore, PortfolioWallet, Snapshot } from "./portfolios.js";
 import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
 
 export interface AppDeps {
@@ -24,6 +24,11 @@ const LINK_WARNING = "Keep this link safe: it is the only way into this Portfoli
 const linkFor = (token: string) => `/#p=${token}`;
 const withLabels = (wallets: string[], labels: Labels): PortfolioWallet[] =>
   wallets.map((wallet) => ({ wallet, ...(labels[wallet] && { label: labels[wallet] }) }));
+
+/** Saved Portfolios get a new Snapshot this often... */
+export const REFRESH_EVERY_MS = 5 * 60_000;
+/** ...until nobody has opened them for this long. */
+export const PAUSE_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 const PAGE = new URL("../public/index.html", import.meta.url);
 
@@ -62,9 +67,54 @@ export function createAppServer(deps: AppDeps) {
     return { wallet, ...(label && { label }), note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet, tip))) };
   }
 
-  function priced<W extends { venues: VenueResult[] }>(w: W) {
+  function withTotals<W extends { venues: VenueResult[] }>(w: W) {
     for (const v of w.venues) v.totalUsd = sumUsd(assetsOf([v]));
     return { ...w, totalUsd: sumUsd(assetsOf(w.venues)) };
+  }
+
+  /** Reads Wallets and prices every asset in one token lookup, so the whole view uses prices taken together. */
+  async function readView(checked: CheckedWallet[], labels: Labels) {
+    const tip = readTip();
+    const read = await Promise.all(checked.map((w) => readWallet(w, labels, tip)));
+    await createPricer()(read.flatMap((w) => assetsOf(w.venues)));
+    const wallets = read.map(withTotals);
+    return { wallets, combined: combine(wallets) };
+  }
+
+  /** Takes a Snapshot of one saved Portfolio. */
+  async function takeSnapshot(id: string, portfolio: Portfolio) {
+    const takenAt = deps.clock.now();
+    const labels: Labels = Object.fromEntries(portfolio.wallets.filter((w) => w.label).map((w) => [w.wallet, w.label!]));
+    const view = await readView(portfolio.wallets.map((w) => ({ wallet: w.wallet })), labels);
+    const totals = {
+      totalUsd: view.combined.totalUsd,
+      wallets: view.wallets.map((w) => ({ wallet: w.wallet, totalUsd: w.totalUsd, venues: w.venues.map((v) => ({ venue: v.venue, totalUsd: v.totalUsd })) })),
+    };
+    deps.portfolios.saveSnapshot(id, { takenAt, totals, detail: view });
+  }
+
+  let running: Promise<void> | undefined;
+  /**
+   * Refreshes every saved Portfolio that is due: opened in the last 30 days, and with no Snapshot, one
+   * 5 minutes old, or a change since. A run already in progress is joined rather than started twice.
+   */
+  function refreshDue(): Promise<void> {
+    running ??= (async () => {
+      const now = deps.clock.now();
+      const due = deps.portfolios.dueForRefresh({ takenBefore: now - REFRESH_EVERY_MS, openedAfter: now - PAUSE_AFTER_MS });
+      // One at a time keeps the load on the RPC and Jupiter steady.
+      for (const { id, portfolio } of due) await takeSnapshot(id, portfolio).catch((err) => console.error(`Refresh of ${id} failed:`, err));
+    })().finally(() => (running = undefined));
+    return running;
+  }
+
+  /** The latest Snapshot as of now, with each Venue Status aged to match. */
+  function snapshotView(snapshot: Snapshot | undefined) {
+    if (!snapshot?.detail) return null;
+    const now = deps.clock.now();
+    const view = snapshot.detail as Awaited<ReturnType<typeof readView>>;
+    for (const w of view.wallets) for (const v of w.venues) v.status = agedStatus({ status: v.status, fetchedAt: v.fetchedAt, now });
+    return { takenAt: snapshot.takenAt, ...view };
   }
 
   async function readVenue(venue: Venue, wallet: string, tip: Promise<number | null>): Promise<VenueResult> {
@@ -187,14 +237,14 @@ export function createAppServer(deps: AppDeps) {
       const checked = await portfolioWallets(rawWallets, labels.labels);
       if ("error" in checked) return json(res, 400, checked);
       const portfolio = { name, wallets: checked.wallets };
-      deps.portfolios.update(id, portfolio);
+      deps.portfolios.update(id, portfolio, deps.clock.now());
       return json(res, 200, { portfolio, rejected: checked.rejected });
     }
     const sent = (rawLabels ?? {}) as Record<string, unknown>;
     const kept: Labels = Object.fromEntries(current.wallets.filter((w) => w.label && !(w.wallet in sent)).map((w) => [w.wallet, w.label!]));
     const wallets = withLabels(current.wallets.map((w) => w.wallet), { ...kept, ...labels.labels });
     const portfolio = { name, wallets };
-    deps.portfolios.update(id, portfolio);
+    deps.portfolios.update(id, portfolio, deps.clock.now());
     json(res, 200, { portfolio, rejected: [] });
   }
 
@@ -206,7 +256,11 @@ export function createAppServer(deps: AppDeps) {
     // A wrong, replaced or deleted link all look the same.
     if (!opened) return json(res, 404, { error: "No Portfolio for this link. It may have been replaced by a new link, or deleted." });
     const { id, portfolio } = opened;
-    if (req.method === "GET" && req.url === "/api/portfolio") return json(res, 200, { portfolio });
+    if (req.method === "GET" && req.url === "/api/portfolio") {
+      // Opening keeps the background refresh going, or resumes it after a 30-day pause.
+      deps.portfolios.markOpened(id, deps.clock.now());
+      return json(res, 200, { portfolio, snapshot: snapshotView(deps.portfolios.latestSnapshot(id)) });
+    }
     if (req.method === "PATCH" && req.url === "/api/portfolio") return updatePortfolio(req, res, id, portfolio);
     if (req.method === "POST" && req.url === "/api/portfolio/link") {
       const token = deps.portfolios.newLink(id);
@@ -223,17 +277,14 @@ export function createAppServer(deps: AppDeps) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      return res.end(await readFile(PAGE));
+      // The freshness rule lives in src/status.ts; the page is given it rather than keeping its own copy.
+      return res.end((await readFile(PAGE, "utf8")).replace("__FRESH_MS__", String(FRESH_MS)));
     }
     if (req.method === "POST" && req.url === "/api/view") {
       const parsed = await parseRequest(req);
       if ("error" in parsed) return json(res, 400, { error: parsed.error });
-      // All Wallets are read first, so one token lookup covers the whole refresh.
-      const tip = readTip();
-      const read = await Promise.all(parsed.wallets.map((w) => readWallet(w, parsed.labels, tip)));
-      await createPricer()(read.flatMap((w) => assetsOf(w.venues)));
-      const wallets = read.map(priced);
-      return json(res, 200, { wallets, rejected: parsed.rejected, combined: combine(wallets) });
+      const { wallets, combined } = await readView(parsed.wallets, parsed.labels);
+      return json(res, 200, { wallets, rejected: parsed.rejected, combined });
     }
     if (req.method === "POST" && req.url === "/api/view/stream") {
       const parsed = await parseRequest(req);
@@ -248,7 +299,7 @@ export function createAppServer(deps: AppDeps) {
         parsed.wallets.map(async (w) => {
           const read = await readWallet(w, parsed.labels, tip);
           await price(assetsOf(read.venues));
-          const wallet = priced(read);
+          const wallet = withTotals(read);
           send({ type: "wallet", wallet });
           return wallet;
         }),
@@ -261,12 +312,13 @@ export function createAppServer(deps: AppDeps) {
     json(res, 404, { error: "Not found" });
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.end(JSON.stringify({ type: "error", error: String(err?.message ?? err) }) + "\n");
       json(res, 500, { error: String(err?.message ?? err) });
     });
   });
+  return Object.assign(server, { refreshDue });
 }
 
 function json(res: ServerResponse, status: number, body: unknown) {

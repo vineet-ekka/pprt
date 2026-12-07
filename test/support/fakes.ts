@@ -116,6 +116,8 @@ export interface TestServer {
   post(path: string, body: unknown): Promise<{ status: number; body: any }>;
   /** Any method, with an optional Portfolio Link token sent as the bearer credential. */
   request(method: string, path: string, opts?: { body?: unknown; token?: string }): Promise<{ status: number; body: any }>;
+  /** Runs the background refresh once, as the server's timer would. */
+  refreshDue(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -138,6 +140,7 @@ export async function startTestServer(deps: Omit<AppDeps, "portfolios"> & Partia
       const text = await res.text();
       return { status: res.status, body: text ? JSON.parse(text) : null };
     },
+    refreshDue: () => server.refreshDue(),
     close: () => new Promise((r) => server.close(() => r())),
   };
 }

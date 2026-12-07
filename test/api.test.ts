@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SOL_MINT, TOKEN_PROGRAM, createHoldingsVenue } from "../src/venues/holdings.js";
 import { createFakeVenue } from "../src/venues/fake.js";
 import { encodeBase58 } from "../src/address.js";
+import { FRESH_MS } from "../src/status.js";
 import { startTestServer, fakeRpc, walletRpc, byWalletRpc, accountRpc, fakeTokens, fakeClock, type TestServer } from "./support/fakes.js";
 
 const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
@@ -483,5 +484,12 @@ describe("web page freshness", () => {
     expect(html).toContain('id="refresh"');
     expect(html).toContain("updated");
     expect(html).toContain("30_000");
+  });
+
+  it("is given the server's freshness limit rather than keeping its own", async () => {
+    server = await startTestServer({ rpc: fakeRpc({}), tokens: fakeTokens({}), clock: fakeClock(0) });
+    const html = await (await fetch(server.url + "/")).text();
+    expect(html).toContain(`const FRESH_MS = ${FRESH_MS};`);
+    expect(html).not.toContain("__FRESH_MS__");
   });
 });

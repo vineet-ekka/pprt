@@ -62,7 +62,7 @@
     let lastInput = null; // what was last shown, reloaded by the refresh button and every 30 seconds
     let loading = false;
     const REFRESH_MS = 30_000;
-    const FRESH_MS = 60_000; // older data is yellow, as on the server
+    const FRESH_MS = __FRESH_MS__; // older data is yellow: the server fills in its rule (src/status.ts)
 
     const ago = (ms) => {
       const s = Math.max(0, Math.round(ms / 1000));
@@ -120,7 +120,9 @@
       if (!view) return;
       const rejected = view.rejected.map((r) =>
         `<p class="error">Not loaded: <code>${esc(r.address)}</code>: ${esc(r.reason)}</p>`).join("");
-      out.innerHTML = rejected + (view.order.length > 1 ? renderCombined() : "") + view.order.map(renderWallet).join("");
+      const snapshot = view.snapshotAt === undefined ? ""
+        : `<p class="snapshot">Showing the saved Snapshot from <span class="ago" data-fetched="${view.snapshotAt}" data-word="">${ago(Date.now() - view.snapshotAt)}</span>; updating…</p>`;
+      out.innerHTML = snapshot + rejected + (view.order.length > 1 ? renderCombined() : "") + view.order.map(renderWallet).join("");
     }
 
     showSmall.addEventListener("change", render);
@@ -164,13 +166,13 @@
           for (const line of lines.filter(Boolean)) {
             const msg = JSON.parse(line);
             if (msg.type === "start") {
-              next = { order: msg.wallets, wallets: {}, rejected: msg.rejected, combined: null };
+              next = { order: msg.wallets, wallets: {}, rejected: msg.rejected, combined: null, snapshotAt: view?.snapshotAt };
               // On a refresh, keep showing the old figures for each Wallet until its new ones arrive.
               if (refresh && view) for (const w of msg.wallets) if (view.wallets[w]) next.wallets[w] = view.wallets[w];
               view = next;
             }
             else if (msg.type === "wallet") view.wallets[msg.wallet.wallet] = msg.wallet;
-            else if (msg.type === "done") view.combined = msg.combined;
+            else if (msg.type === "done") { view.combined = msg.combined; delete view.snapshotAt; }
             else if (msg.type === "error") throw new Error(msg.error);
             render();
           }
@@ -179,6 +181,8 @@
         // A failed refresh leaves the last data showing; its age and colour tell the visitor it is getting old.
         if (!refresh || !view) { view = null; out.innerHTML = `<p class="error">Loading failed: ${esc(err.message)}</p>`; }
       } finally {
+        // A refresh that failed part-way leaves Snapshot figures showing; each Venue's "updated X ago" still gives their age.
+        if (view?.snapshotAt !== undefined) { delete view.snapshotAt; render(); }
         loading = false;
         refreshButton.disabled = lastInput === null;
       }
@@ -243,14 +247,27 @@
       return { ok: res.ok, status: res.status, body: text ? JSON.parse(text) : null };
     }
 
-    /** Puts a saved Portfolio's Wallets and labels on the page and loads them. */
-    function showPortfolio(p) {
+    /**
+     * Puts a saved Portfolio's Wallets and labels on the page. With a Snapshot, it shows at once (with its age),
+     * then live figures replace it as they arrive; without one, the Wallets load as usual.
+     */
+    function showPortfolio(p, snapshot = null) {
       nameInput.value = p.name;
       for (const k of Object.keys(labels)) delete labels[k];
       for (const w of p.wallets) if (w.label) labels[w.wallet] = w.label;
       walletInput.value = p.wallets.map((w) => w.wallet).join("\n");
       portfolioBox.hidden = false;
-      return load(walletInput.value);
+      if (!snapshot) return load(walletInput.value);
+      view = {
+        order: snapshot.wallets.map((w) => w.wallet),
+        wallets: Object.fromEntries(snapshot.wallets.map((w) => [w.wallet, w])),
+        rejected: [],
+        combined: snapshot.combined,
+        snapshotAt: snapshot.takenAt,
+      };
+      lastInput = walletInput.value;
+      render();
+      return load(walletInput.value, { refresh: true });
     }
 
     async function openFromHash() {
@@ -267,7 +284,7 @@
       }
       remember(t, res.body.portfolio.name);
       portfolioMsg.innerHTML = "";
-      await showPortfolio(res.body.portfolio);
+      await showPortfolio(res.body.portfolio, res.body.snapshot);
     }
 
     document.getElementById("save-form").addEventListener("submit", async (e) => {
@@ -323,7 +340,7 @@
     setInterval(() => lastInput !== null && !document.hidden && !typingLabel() && load(lastInput, { refresh: true }), REFRESH_MS);
     // Keep "updated X ago" and the colours current without re-rendering (which would disturb a label being typed).
     setInterval(() => {
-      for (const el of out.querySelectorAll(".ago")) el.textContent = `${el.dataset.word} ${ago(Date.now() - Number(el.dataset.fetched))}`;
+      for (const el of out.querySelectorAll(".ago")) el.textContent = `${el.dataset.word} ${ago(Date.now() - Number(el.dataset.fetched))}`.trim();
       for (const el of out.querySelectorAll(".status")) {
         const now = statusNow({ status: el.dataset.status, fetchedAt: Number(el.dataset.fetched) });
         el.className = `status ${now}`;

@@ -15,3 +15,8 @@ export function venueStatus({ fetchedAt, now, slot, tipSlot }: { fetchedAt: numb
   const nearTip = tipSlot !== null && tipSlot - slot <= MAX_SLOT_LAG;
   return fresh && nearTip ? "green" : "yellow";
 }
+
+/** A stored Venue Status as of `now`: green data turns yellow once it is no longer fresh. */
+export function agedStatus({ status, fetchedAt, now }: { status: VenueStatus; fetchedAt: number; now: number }): VenueStatus {
+  return status === "green" && now - fetchedAt >= FRESH_MS ? "yellow" : status;
+}

@@ -18,12 +18,30 @@ export interface PortfolioStore {
   create(portfolio: Portfolio, now: number): string;
   /** The Portfolio a token opens, with its id, or undefined if the token is wrong, old or deleted. */
   open(token: string): { id: string; portfolio: Portfolio } | undefined;
-  update(id: string, portfolio: Portfolio): void;
+  /** Changes a Portfolio; `now` marks it changed, so its next Snapshot is taken soon. */
+  update(id: string, portfolio: Portfolio, now: number): void;
   /** Replaces the stored secret hash, so earlier tokens stop working; returns the new token. */
   newLink(id: string): string;
   delete(id: string): void;
+  /** Records that the Portfolio was opened, so its background refresh keeps running (or resumes). */
+  markOpened(id: string, now: number): void;
+  /** Stores a refresh's Snapshot. Only the latest Snapshot keeps full detail; older ones keep totals only. */
+  saveSnapshot(id: string, snapshot: Snapshot): void;
+  latestSnapshot(id: string): Snapshot | undefined;
+  /**
+   * Portfolios to refresh now: opened after `openedAfter`, and with no Snapshot, a Snapshot taken at or before
+   * `takenBefore`, or a change since their latest Snapshot.
+   */
+  dueForRefresh(opts: { takenBefore: number; openedAfter: number }): { id: string; portfolio: Portfolio }[];
   /** Every stored row, for tests that check what is kept. */
   dumpForTest(): unknown;
+}
+
+/** A Portfolio's figures at one refresh: `detail` is the full view (Wallets and combined), `totals` the summary kept for history. */
+export interface Snapshot {
+  takenAt: number;
+  totals: unknown;
+  detail: unknown;
 }
 
 const hash = (secret: string) => createHash("sha256").update(secret).digest();
@@ -38,7 +56,9 @@ export function openPortfolioStore(path: string): PortfolioStore {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       secret_hash BLOB NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      opened_at INTEGER NOT NULL DEFAULT 0,
+      changed_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS portfolio_wallets (
       portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
@@ -47,7 +67,26 @@ export function openPortfolioStore(path: string): PortfolioStore {
       label TEXT,
       PRIMARY KEY (portfolio_id, wallet)
     );
+    CREATE TABLE IF NOT EXISTS snapshots (
+      portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+      taken_at INTEGER NOT NULL,
+      totals TEXT NOT NULL,
+      detail TEXT,
+      PRIMARY KEY (portfolio_id, taken_at)
+    );
   `);
+  // Databases made before background refresh lack these columns.
+  const columns = (db.prepare("PRAGMA table_info(portfolios)").all() as { name: string }[]).map((c) => c.name);
+  for (const col of ["opened_at", "changed_at"])
+    if (!columns.includes(col)) db.exec(`ALTER TABLE portfolios ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+
+  function readWallets(id: string): PortfolioWallet[] {
+    const rows = db.prepare("SELECT wallet, label FROM portfolio_wallets WHERE portfolio_id = ? ORDER BY sort_order").all(id) as {
+      wallet: string;
+      label: string | null;
+    }[];
+    return rows.map((r) => ({ wallet: r.wallet, ...(r.label && { label: r.label }) }));
+  }
 
   function writeWallets(id: string, wallets: PortfolioWallet[]) {
     db.prepare("DELETE FROM portfolio_wallets WHERE portfolio_id = ?").run(id);
@@ -72,7 +111,8 @@ export function openPortfolioStore(path: string): PortfolioStore {
       const id = randomBytes(9).toString("base64url");
       const secret = newSecret();
       transaction(() => {
-        db.prepare("INSERT INTO portfolios (id, name, secret_hash, created_at) VALUES (?, ?, ?, ?)").run(id, portfolio.name, hash(secret), now);
+        db.prepare("INSERT INTO portfolios (id, name, secret_hash, created_at, opened_at, changed_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(id, portfolio.name, hash(secret), now, now, now);
         writeWallets(id, portfolio.wallets);
       });
       return tokenFor(id, secret);
@@ -84,15 +124,11 @@ export function openPortfolioStore(path: string): PortfolioStore {
         | { name: string; secret_hash: Uint8Array }
         | undefined;
       if (!row || !timingSafeEqual(Buffer.from(row.secret_hash), hash(secret))) return undefined;
-      const rows = db.prepare("SELECT wallet, label FROM portfolio_wallets WHERE portfolio_id = ? ORDER BY sort_order").all(id) as {
-        wallet: string;
-        label: string | null;
-      }[];
-      return { id, portfolio: { name: row.name, wallets: rows.map((r) => ({ wallet: r.wallet, ...(r.label && { label: r.label }) })) } };
+      return { id, portfolio: { name: row.name, wallets: readWallets(id) } };
     },
-    update(id, portfolio) {
+    update(id, portfolio, now) {
       transaction(() => {
-        db.prepare("UPDATE portfolios SET name = ? WHERE id = ?").run(portfolio.name, id);
+        db.prepare("UPDATE portfolios SET name = ?, changed_at = ? WHERE id = ?").run(portfolio.name, now, id);
         writeWallets(id, portfolio.wallets);
       });
     },
@@ -104,10 +140,36 @@ export function openPortfolioStore(path: string): PortfolioStore {
     delete(id) {
       db.prepare("DELETE FROM portfolios WHERE id = ?").run(id);
     },
+    markOpened(id, now) {
+      db.prepare("UPDATE portfolios SET opened_at = MAX(opened_at, ?) WHERE id = ?").run(now, id);
+    },
+    saveSnapshot(id, { takenAt, totals, detail }) {
+      transaction(() => {
+        db.prepare("UPDATE snapshots SET detail = NULL WHERE portfolio_id = ?").run(id);
+        db.prepare("INSERT OR REPLACE INTO snapshots (portfolio_id, taken_at, totals, detail) VALUES (?, ?, ?, ?)")
+          .run(id, takenAt, JSON.stringify(totals), JSON.stringify(detail));
+      });
+    },
+    latestSnapshot(id) {
+      const row = db.prepare("SELECT taken_at, totals, detail FROM snapshots WHERE portfolio_id = ? ORDER BY taken_at DESC LIMIT 1").get(id) as
+        | { taken_at: number; totals: string; detail: string | null }
+        | undefined;
+      return row && { takenAt: row.taken_at, totals: JSON.parse(row.totals), detail: row.detail === null ? null : JSON.parse(row.detail) };
+    },
+    dueForRefresh({ takenBefore, openedAfter }) {
+      const rows = db.prepare(`
+        SELECT p.id, p.name FROM portfolios p
+        LEFT JOIN (SELECT portfolio_id, MAX(taken_at) AS taken_at FROM snapshots GROUP BY portfolio_id) s ON s.portfolio_id = p.id
+        WHERE p.opened_at > ? AND (s.taken_at IS NULL OR s.taken_at <= ? OR s.taken_at < p.changed_at)
+        ORDER BY s.taken_at IS NOT NULL, s.taken_at
+      `).all(openedAfter, takenBefore) as { id: string; name: string }[];
+      return rows.map((r) => ({ id: r.id, portfolio: { name: r.name, wallets: readWallets(r.id) } }));
+    },
     dumpForTest() {
       return {
         portfolios: db.prepare("SELECT * FROM portfolios").all(),
         wallets: db.prepare("SELECT * FROM portfolio_wallets").all(),
+        snapshots: db.prepare("SELECT * FROM snapshots").all(),
       };
     },
   };
