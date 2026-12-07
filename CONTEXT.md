@@ -78,6 +78,10 @@ An unfilled order in a Trading Account: limit, market or trigger (stop-loss or t
 
 ## Monitoring
 
+**View**:
+What a set of Wallets holds right now, per Wallet and Venue, priced together, with a combined total. A Snapshot is a saved View.
+_Avoid_: report, dashboard
+
 **Snapshot**:
 A record of a Portfolio's values at one moment, kept so the Portfolio can be shown instantly and its history charted.
 _Avoid_: cache, backup

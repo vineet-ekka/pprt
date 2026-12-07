@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import type { Chain, Clock, TokenInfo, TokenInfoService } from "./ports.js";
-import type { PricedAsset, Venue, VenueResult } from "./venue.js";
-import { assetsOf, combine, sumUsd } from "./combine.js";
+import type { Chain, Clock, TokenInfoService } from "./ports.js";
+import type { Venue } from "./venue.js";
 import { createHoldingsVenue } from "./venues/holdings.js";
-import { FRESH_MS, agedStatus, venueStatus } from "./status.js";
+import { FRESH_MS, agedStatus } from "./status.js";
 import type { Portfolio, PortfolioStore, PortfolioWallet, Snapshot } from "./portfolios.js";
-import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses, type CheckedWallet } from "./address.js";
+import { createViewReader, type Labels, type View } from "./view.js";
+import { MAX_WALLETS, checkAddresses, checkFormat, parseAddresses } from "./address.js";
 
 export interface AppDeps {
   chain: Chain;
@@ -16,8 +16,6 @@ export interface AppDeps {
   portfolios: PortfolioStore;
 }
 
-/** Labels by Wallet address. */
-type Labels = Record<string, string>;
 const MAX_LABEL = 60;
 const MAX_NAME = 80;
 const LINK_WARNING = "Keep this link safe: it is the only way into this Portfolio. If you lose this link, you lose the Portfolio.";
@@ -38,59 +36,13 @@ export const HISTORY_KEPT_MS = 365 * 24 * 60 * 60_000;
 const PAGE = new URL("../public/index.html", import.meta.url);
 
 export function createAppServer(deps: AppDeps) {
-  const venues = deps.venues ?? [createHoldingsVenue({ chain: deps.chain })];
-
-  /**
-   * Token names and prices for one refresh. Each mint is looked up once per refresh, so every
-   * Wallet in it shares the same prices and totals stay consistent, even when Wallets arrive one by one.
-   */
-  function createPricer() {
-    const known = new Map<string, Promise<TokenInfo | undefined>>();
-    return async (assets: PricedAsset[]) => {
-      const missing = [...new Set(assets.map((a) => a.mint))].filter((m) => !known.has(m));
-      if (missing.length) {
-        // A failed lookup leaves those mints unpriced rather than failing the refresh.
-        const lookup = deps.tokens.getTokenInfo(missing).catch(() => ({}) as Record<string, TokenInfo>);
-        for (const m of missing) known.set(m, lookup.then((info) => info[m]));
-      }
-      for (const asset of assets) {
-        const token = (await known.get(asset.mint)) ?? {};
-        asset.usdValue = token.usdPrice === undefined ? "unpriced" : Number(asset.amount) * token.usdPrice;
-        if (asset.symbol === null) {
-          asset.symbol = token.symbol ?? null;
-          asset.name = token.name ?? null;
-        }
-      }
-    };
-  }
-
-  /** The chain tip, read once per refresh to measure each Venue's RPC lag; null if it can't be read. */
-  const readTip = () => deps.chain.tip().catch(() => null);
-
-  async function readWallet({ wallet, note, warning }: CheckedWallet, labels: Labels, tip: Promise<number | null>) {
-    const label = labels[wallet];
-    return { wallet, ...(label && { label }), note, warning, venues: await Promise.all(venues.map((v) => readVenue(v, wallet, tip))) };
-  }
-
-  function withTotals<W extends { venues: VenueResult[] }>(w: W) {
-    for (const v of w.venues) v.totalUsd = sumUsd(assetsOf([v]));
-    return { ...w, totalUsd: sumUsd(assetsOf(w.venues)) };
-  }
-
-  /** Reads Wallets and prices every asset in one token lookup, so the whole view uses prices taken together. */
-  async function readView(checked: CheckedWallet[], labels: Labels) {
-    const tip = readTip();
-    const read = await Promise.all(checked.map((w) => readWallet(w, labels, tip)));
-    await createPricer()(read.flatMap((w) => assetsOf(w.venues)));
-    const wallets = read.map(withTotals);
-    return { wallets, combined: combine(wallets) };
-  }
+  const views = createViewReader({ ...deps, venues: deps.venues ?? [createHoldingsVenue({ chain: deps.chain })] });
 
   /** Takes a Snapshot of one saved Portfolio. */
   async function takeSnapshot(id: string, portfolio: Portfolio) {
     const takenAt = deps.clock.now();
     const labels: Labels = Object.fromEntries(portfolio.wallets.filter((w) => w.label).map((w) => [w.wallet, w.label!]));
-    const view = await readView(portfolio.wallets.map((w) => ({ wallet: w.wallet })), labels);
+    const view = await views.read(portfolio.wallets.map((w) => ({ wallet: w.wallet })), labels);
     const totals = {
       totalUsd: view.combined.totalUsd,
       wallets: view.wallets.map((w) => ({ wallet: w.wallet, totalUsd: w.totalUsd, venues: w.venues.map((v) => ({ venue: v.venue, totalUsd: v.totalUsd })) })),
@@ -119,29 +71,9 @@ export function createAppServer(deps: AppDeps) {
   function snapshotView(snapshot: Snapshot | undefined) {
     if (!snapshot?.detail) return null;
     const now = deps.clock.now();
-    const view = snapshot.detail as Awaited<ReturnType<typeof readView>>;
+    const view = snapshot.detail as View;
     for (const w of view.wallets) for (const v of w.venues) v.status = agedStatus({ status: v.status, fetchedAt: v.fetchedAt, now });
     return { takenAt: snapshot.takenAt, ...view };
-  }
-
-  async function readVenue(venue: Venue, wallet: string, tip: Promise<number | null>): Promise<VenueResult> {
-    const fetchedAt = deps.clock.now();
-    try {
-      const read = await venue.read(wallet);
-      return {
-        venue: venue.name,
-        status: venueStatus({ fetchedAt, now: deps.clock.now(), slot: read.slot, tipSlot: await tip }),
-        slot: read.slot,
-        fetchedAt,
-        tradingAccounts: read.tradingAccounts.map((a) => ({
-          ...a,
-          assets: a.assets.map((x) => ({ ...x, usdValue: "unpriced" as const })),
-        })),
-        totalUsd: null,
-      };
-    } catch (err) {
-      return { venue: venue.name, status: "red", slot: null, fetchedAt, tradingAccounts: [], totalUsd: null, error: String((err as Error).message ?? err) };
-    }
   }
 
   /** Reads the request body as JSON; returns an error to send as 400 if it isn't. */
@@ -294,7 +226,7 @@ export function createAppServer(deps: AppDeps) {
     if (req.method === "POST" && req.url === "/api/view") {
       const parsed = await parseRequest(req);
       if ("error" in parsed) return json(res, 400, { error: parsed.error });
-      const { wallets, combined } = await readView(parsed.wallets, parsed.labels);
+      const { wallets, combined } = await views.read(parsed.wallets, parsed.labels);
       return json(res, 200, { wallets, rejected: parsed.rejected, combined });
     }
     if (req.method === "POST" && req.url === "/api/view/stream") {
@@ -304,18 +236,8 @@ export function createAppServer(deps: AppDeps) {
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       const send = (line: unknown) => res.write(JSON.stringify(line) + "\n");
       send({ type: "start", wallets: parsed.wallets.map((w) => w.wallet), rejected: parsed.rejected });
-      const price = createPricer();
-      const tip = readTip();
-      const done = await Promise.all(
-        parsed.wallets.map(async (w) => {
-          const read = await readWallet(w, parsed.labels, tip);
-          await price(assetsOf(read.venues));
-          const wallet = withTotals(read);
-          send({ type: "wallet", wallet });
-          return wallet;
-        }),
-      );
-      send({ type: "done", combined: combine(done) });
+      const { combined } = await views.read(parsed.wallets, parsed.labels, { onWallet: (wallet) => send({ type: "wallet", wallet }) });
+      send({ type: "done", combined });
       return res.end();
     }
     if (req.method === "POST" && req.url === "/api/portfolios") return createPortfolio(req, res);
