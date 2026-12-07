@@ -396,3 +396,17 @@ async function* readLines(body: ReadableStream<Uint8Array>) {
     }
   }
 }
+
+describe("POST /api/view when the token lookup fails", () => {
+  it("shows assets as unpriced instead of failing", async () => {
+    server = await startTestServer({
+      rpc: walletRpc({ lamports: 1_000_000_000 }),
+      tokens: { getTokenInfo: async () => { throw new Error("jupiter down"); } },
+      clock: fakeClock(0),
+    });
+    const res = await server.post("/api/view", { wallets: [WALLET] });
+    expect(res.status).toBe(200);
+    expect(assetsOf(res.body)[0].usdValue).toBe("unpriced");
+    expect(res.body.combined.totalUsd).toBeNull();
+  });
+});

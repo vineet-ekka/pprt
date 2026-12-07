@@ -31,7 +31,8 @@ export function createAppServer(deps: AppDeps) {
     return async (assets: PricedAsset[]) => {
       const missing = [...new Set(assets.map((a) => a.mint))].filter((m) => !known.has(m));
       if (missing.length) {
-        const lookup = deps.tokens.getTokenInfo(missing);
+        // A failed lookup leaves those mints unpriced rather than failing the refresh.
+        const lookup = deps.tokens.getTokenInfo(missing).catch(() => ({}) as Record<string, TokenInfo>);
         for (const m of missing) known.set(m, lookup.then((info) => info[m]));
       }
       for (const asset of assets) {

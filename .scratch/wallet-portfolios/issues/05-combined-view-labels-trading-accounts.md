@@ -4,11 +4,11 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A single-Wallet view shows that Wallet broken down by Venue
-- [ ] A combined view shows total value, totals per Venue and totals per asset
-- [ ] Wallets can be given a label shown in both views
-- [ ] Results appear per Wallet as each one finishes loading
-- [ ] The fake Venue's Trading Accounts are shown with their Venue identifiers (for example "subaccount 2")
-- [ ] API-level tests cover combining two Wallets across Holdings and the fake Venue
+- [x] A single-Wallet view shows that Wallet broken down by Venue
+- [x] A combined view shows total value, totals per Venue and totals per asset
+- [x] Wallets can be given a label shown in both views
+- [x] Results appear per Wallet as each one finishes loading
+- [x] The fake Venue's Trading Accounts are shown with their Venue identifiers (for example "subaccount 2")
+- [x] API-level tests cover combining two Wallets across Holdings and the fake Venue

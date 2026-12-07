@@ -118,7 +118,7 @@
           if (msg.type === "start") view = { order: msg.wallets, wallets: {}, rejected: msg.rejected, combined: null };
           else if (msg.type === "wallet") view.wallets[msg.wallet.wallet] = msg.wallet;
           else if (msg.type === "done") view.combined = msg.combined;
-          else if (msg.type === "error") view.rejected.push({ address: "", reason: msg.error });
+          else if (msg.type === "error") { out.innerHTML = `<p class="error">Loading failed: ${esc(msg.error)}</p>`; view = null; return; }
           render();
         }
       }
