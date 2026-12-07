@@ -14,3 +14,7 @@
 ## Comments
 
 - From the ticket 05 review: in `/api/view/stream`, a token first seen in a Wallet that finishes later is priced by a separate Jupiter lookup (`createPricer` in `src/app.ts`). Totals within one refresh can then mix prices taken at different moments. The spec says prices for one refresh are taken together, so a Snapshot must price every asset in one lookup; `/api/view` already does.
+
+**Leftover from ticket 06 review** (touch while in this code):
+- The 60-second freshness limit is defined twice: `FRESH_MS` in `src/status.ts` and in `public/index.html`. Serve it to the page (e.g. in the API response) so the rule lives in one place.
+- The page's 30-second auto-refresh and its client-side ageing to yellow have no behaviour test, only source-text checks in `test/api.test.ts`.
